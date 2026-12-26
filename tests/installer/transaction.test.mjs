@@ -1714,6 +1714,39 @@ test('a leftover adoption marker does not hide snapshot damage before the next r
   assert.deepEqual(await readFile(receiptPath), receiptBefore);
 });
 
+test('a leftover adoption marker after a completed 0.1.0 snapshot rewrite does not hide snapshot damage', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  await relocateToLegacyHome(home);
+  const stop = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import fs from 'node:fs/promises';
+    import { syncBuiltinESMExports } from 'node:module';
+    const rename = fs.rename;
+    fs.rename = async (from, to) => {
+      const result = await rename(from, to);
+      if (String(from).includes('/snapshot.') && String(from).endsWith('.ks-kit-adopt.tmp')) {
+        process.kill(process.pid, 'SIGKILL');
+      }
+      return result;
+    };
+    syncBuiltinESMExports();
+    const { adoptLegacyHome } = await import(${JSON.stringify(new URL('../../installer/state.mjs', import.meta.url).href)});
+    await adoptLegacyHome(process.env.HOME);
+  `], { env: context.env, encoding: 'utf8', timeout: 10000 });
+  assert.equal(stop.signal, 'SIGKILL', stop.stderr);
+  const receiptPath = statePaths(home).receipt;
+  const receipt = parseStrictJson(await readFile(receiptPath), { canonical: true });
+  const snapshotPath = statePaths(home).snapshot(receipt.txId);
+  const snapshot = parseStrictJson(await readFile(snapshotPath), { canonical: true });
+  const { txId, ...rest } = snapshot;
+  await writeFile(snapshotPath, encode({ txId, ...rest }));
+  const receiptBefore = await readFile(receiptPath);
+  const verify = spawnSync(process.execPath, [new URL('../../installer/cli.mjs', import.meta.url).pathname, 'verify'],
+    { env: context.env, encoding: 'utf8' });
+  assert.match(verify.stderr + verify.stdout, /Missing or damaged snapshot/);
+  assert.deepEqual(await readFile(receiptPath), receiptBefore);
+});
+
 test('a leftover adoption marker after an empty 0.1.0 receipt rewrite does not hide snapshot damage', async (t) => {
   const { context, home, prepared, plan } = await fixture(t);
   await applyPlan(context, await plan('install', null), prepared, () => {});
@@ -1729,6 +1762,41 @@ test('a leftover adoption marker after an empty 0.1.0 receipt rewrite does not h
         process.kill(process.pid, 'SIGKILL');
       }
       return rename(from, to);
+    };
+    syncBuiltinESMExports();
+    const { adoptLegacyHome } = await import(${JSON.stringify(new URL('../../installer/state.mjs', import.meta.url).href)});
+    await adoptLegacyHome(process.env.HOME);
+  `], { env: context.env, encoding: 'utf8', timeout: 10000 });
+  assert.equal(stop.signal, 'SIGKILL', stop.stderr);
+  const receiptPath = statePaths(home).receipt;
+  const receipt = parseStrictJson(await readFile(receiptPath), { canonical: true });
+  const snapshotPath = statePaths(home).snapshot(receipt.txId);
+  const snapshot = parseStrictJson(await readFile(snapshotPath), { canonical: true });
+  const { txId, ...rest } = snapshot;
+  await writeFile(snapshotPath, encode({ txId, ...rest }));
+  const receiptBefore = await readFile(receiptPath);
+  const verify = spawnSync(process.execPath, [new URL('../../installer/cli.mjs', import.meta.url).pathname, 'verify'],
+    { env: context.env, encoding: 'utf8' });
+  assert.match(verify.stderr + verify.stdout, /Missing or damaged snapshot/);
+  assert.deepEqual(await readFile(receiptPath), receiptBefore);
+});
+
+test('a leftover adoption marker after an empty 0.1.0 snapshot rewrite does not hide snapshot damage', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  const rollback = await planRollback(context, await readReceipt(context));
+  await applyPlan(context, rollback, rollback.prepared, () => {});
+  await relocateToLegacyHome(home);
+  const stop = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import fs from 'node:fs/promises';
+    import { syncBuiltinESMExports } from 'node:module';
+    const rename = fs.rename;
+    fs.rename = async (from, to) => {
+      const result = await rename(from, to);
+      if (String(from).includes('/snapshot.') && String(from).endsWith('.ks-kit-adopt.tmp')) {
+        process.kill(process.pid, 'SIGKILL');
+      }
+      return result;
     };
     syncBuiltinESMExports();
     const { adoptLegacyHome } = await import(${JSON.stringify(new URL('../../installer/state.mjs', import.meta.url).href)});

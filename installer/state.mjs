@@ -697,14 +697,17 @@ async function readAdoptionPending(home) {
     if (!file) return null;
     const value = parseStrictJson(file.bytes, { maxBytes: 1024, canonical: true });
     const keys = Object.keys(value ?? {});
-    const allowed = new Set(['schema', 'txId', 'preexistingCurrent', 'createdKitHome', 'adopted', 'snapshotHash']);
+    const allowed = new Set(['schema', 'txId', 'preexistingCurrent', 'createdKitHome', 'adopted',
+      'snapshotHash', 'rewrittenHash']);
     if (value?.schema === 1 && adoptionTxPattern.test(value?.txId) &&
       keys.every((key) => allowed.has(key)) && keys.includes('schema') && keys.includes('txId') &&
       (value.preexistingCurrent === undefined || typeof value.preexistingCurrent === 'boolean') &&
       (value.createdKitHome === undefined || typeof value.createdKitHome === 'boolean') &&
       (value.adopted === undefined || typeof value.adopted === 'boolean') &&
       (value.snapshotHash === undefined ||
-        (typeof value.snapshotHash === 'string' && value.snapshotHash.length === 64))) {
+        (typeof value.snapshotHash === 'string' && value.snapshotHash.length === 64)) &&
+      (value.rewrittenHash === undefined ||
+        (typeof value.rewrittenHash === 'string' && value.rewrittenHash.length === 64))) {
       return value;
     }
     return null;
@@ -779,6 +782,65 @@ async function adoptionRewriteStarted(home) {
 
 async function adoptionResume(home) {
   return await adoptionPendingExists(home) && await adoptionRewriteStarted(home);
+}
+
+async function rememberRewrittenSnapshotHash(home, hash) {
+  const pending = await readAdoptionPending(home);
+  if (!pending || pending.rewrittenHash === hash) return;
+  await writeCanonical(adoptionPendingPath(home), { ...pending, rewrittenHash: hash });
+}
+
+async function assertResumeLegacySnapshotBytes(home) {
+  const recorded = new Map();
+  const remember = (txId, hash) => {
+    if (!adoptionTxPattern.test(txId) || typeof hash !== 'string' || hash.length !== 64) return;
+    if (!recorded.has(txId)) recorded.set(txId, new Set());
+    recorded.get(txId).add(hash);
+  };
+  for (const [path, limit] of [
+    [statePaths(home).receipt, 16 << 20],
+    [join(home, '.k-skills/state/receipt.json'), 16 << 20],
+    [statePaths(home).journal, 64 << 20],
+    [join(home, '.k-skills-journal.json'), 64 << 20],
+  ]) {
+    if (!(await pathExists(path))) continue;
+    try {
+      const value = await readCanonical(path, limit);
+      remember(value?.txId, value?.snapshotHash);
+      remember(value?.before?.txId, value?.before?.snapshotHash);
+    } catch (error) {
+      if (error instanceof Conflict) continue;
+      throw error;
+    }
+  }
+  for (const state of [statePaths(home).state, join(home, '.k-skills/state')]) {
+    if (!(await pathExists(state))) continue;
+    for (const name of await readdir(state)) {
+      if (!(await installerSnapshotToRead(home, state, name))) continue;
+      const snapshotPath = join(state, name);
+      let snapshot;
+      try {
+        snapshot = await readCanonical(snapshotPath, 128 << 20);
+      } catch (error) {
+        if (error instanceof Conflict) requireThat(false, 'Missing or damaged snapshot');
+        throw error;
+      }
+      if (!hasLegacyMarkers(home, snapshot)) continue;
+      const expected = recorded.get(snapshot.txId);
+      if (!expected?.size) continue;
+      requireThat(expected.has(digest(await readFile(snapshotPath))), 'Missing or damaged snapshot');
+    }
+  }
+}
+
+async function assertRewrittenSnapshotHash(home) {
+  const pending = await readAdoptionPending(home);
+  if (!pending?.rewrittenHash || await currentSnapshotsStillLegacy(home)) return;
+  const txId = pending.txId;
+  const snapshotPath = await pathExists(statePaths(home).snapshot(txId)) ? statePaths(home).snapshot(txId) :
+    join(home, '.k-skills/state/snapshot.' + txId + '.json');
+  if (!(await pathExists(snapshotPath))) return;
+  requireThat(digest(await readFile(snapshotPath)) === pending.rewrittenHash, 'Missing or damaged snapshot');
 }
 
 async function writeAdoptionPending(home) {
@@ -1031,7 +1093,9 @@ async function rewriteLegacyState(home) {
   const preexisting = await preexistingCurrentHome(home);
   if (await pathExists(paths.state)) {
     await renameLegacyTemps(home, paths.state);
-    if (!resume || await currentSnapshotsStillLegacy(home)) await assertLegacySnapshotHashes(home);
+    if (!resume) await assertLegacySnapshotHashes(home);
+    else if (await currentSnapshotsStillLegacy(home)) await assertResumeLegacySnapshotBytes(home);
+    if (resume) await assertRewrittenSnapshotHash(home);
     for (const name of await readdir(paths.state)) {
       if (!(await installerSnapshotToRead(home, paths.state, name))) continue;
       const snapshotPath = join(paths.state, name);
@@ -1052,6 +1116,8 @@ async function rewriteLegacyState(home) {
         affectedDirs: translateLegacyDirs(home, snapshot.affectedDirs, roots),
       };
       next.affectedDirs = recomputeAffectedDirs(home, next);
+      const pending = await readAdoptionPending(home);
+      if (pending?.txId === snapshot.txId) await rememberRewrittenSnapshotHash(home, digest(encode(next)));
       await writeCanonical(snapshotPath, next);
       changed = true;
     }
@@ -1297,9 +1363,11 @@ export async function adoptLegacyHome(home, selectedRoots = []) {
   if (moveTemplates) {
     requireThat(!(await pathExists(currentTemplates)), 'Найдены одновременно ~/.k-skills и ~/.ks-kit');
   }
-  if (legacyInstall && (!(await adoptionResume(home)) || await currentSnapshotsStillLegacy(home))) {
-    await assertLegacySnapshotHashes(home);
+  if (legacyInstall && !(await adoptionResume(home))) await assertLegacySnapshotHashes(home);
+  if (legacyInstall && await adoptionResume(home) && await currentSnapshotsStillLegacy(home)) {
+    await assertResumeLegacySnapshotBytes(home);
   }
+  if (legacyInstall && await adoptionResume(home)) await assertRewrittenSnapshotHash(home);
   if (hasLegacyJournal) await refuseUnrecognizedJournalAdoptTemp(home);
   if (legacyInstall) await writeAdoptionPending(home);
   if (hasLegacyJournal) {
