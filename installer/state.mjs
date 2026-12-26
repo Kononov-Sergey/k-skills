@@ -373,7 +373,8 @@ async function adoptTempOwned(path) {
   if (!incompletePendingTempOwned(await readFile(path))) return false;
   if (path.endsWith('/.ks-kit-adopt.pending.ks-kit-adopt.tmp') ||
     path.endsWith('/ks-kit-adopt.pending.ks-kit-adopt.tmp')) {
-    return true;
+    const info = await lstat(path);
+    return info.isFile() && info.uid === process.getuid() && ((info.mode & 0o7777) & ~0o700) === 0;
   }
   const home = homeFromAdoptPath(path);
   const snapshotTemp = /\/snapshot\.([a-f0-9-]{36})\.json\.ks-kit-adopt\.tmp$/.exec(path);
@@ -512,6 +513,44 @@ async function renameLegacyTemps(home, dir) {
     requireThat(!(await pathExists(to)), 'Найдены одновременно старый и новый временный файл ks-kit');
     await rename(from, to);
   }
+}
+
+async function refuseLegacyTempRenameCollision(home) {
+  const dirs = new Set([home, join(home, '.k-skills/state'), statePaths(home).state]);
+  for (const journalPath of [join(home, '.k-skills-journal.json'), statePaths(home).journal]) {
+    if (!(await ownedJournalFile(journalPath))) continue;
+    const journal = await readCanonical(journalPath, 64 << 20);
+    for (const operation of journal.operations ?? []) {
+      if (typeof operation.path === 'string') dirs.add(dirname(operation.path));
+    }
+  }
+  for (const dir of dirs) {
+    if (!(await pathExists(dir))) continue;
+    for (const name of await readdir(dir)) {
+      if (!(await ownedLegacyTemp(home, dir, name))) continue;
+      const to = join(dir, name.replace('.k-skills-journal.', '.ks-kit-journal.'));
+      requireThat(!(await pathExists(to)), 'Найдены одновременно старый и новый временный файл ks-kit');
+    }
+  }
+}
+
+async function reservedJournalHasPublicationTwin(home) {
+  for (const journalPath of [join(home, '.k-skills-journal.json'), statePaths(home).journal]) {
+    if (!(await pathExists(journalPath)) || await ownedJournalFile(journalPath)) continue;
+    const journal = await lstat(journalPath);
+    if (!journal.isFile() || journal.nlink !== 2) continue;
+    for (const name of await readdir(home)) {
+      if (!legacyPublicationTemp.exec(name) &&
+        !new RegExp(`^\\.ks-kit-journal\\.${legacyUuid}\\.tmp$`).exec(name)) continue;
+      try {
+        const twin = await lstat(join(home, name));
+        if (twin.isFile() && twin.nlink === 2 && twin.dev === journal.dev && twin.ino === journal.ino) return true;
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+    }
+  }
+  return false;
 }
 
 async function snapshotHashes(home) {
@@ -1210,12 +1249,13 @@ async function refuseDamagedLegacyRecords(home) {
       for (const name of await readdir(dir)) {
         const match = installerTempName.exec(name);
         if (!match) continue;
-        if (reservedJournal) leftoverTemp = true;
+        if (reservedJournal && await reservedJournalHasPublicationTwin(home)) leftoverTemp = true;
         else if (await leftoverInstallerTemp(home, dir, name)) {
           if (match[2]) leftoverTemp = match[1] !== receiptTx;
           else {
+            // 0.1.0 leaves an unpublished journal temporary file inert when no journal exists.
             try {
-              leftoverTemp = (await readCanonical(join(dir, name), 64 << 20)).before?.txId === receiptTx;
+              await readCanonical(join(dir, name), 64 << 20);
             } catch (error) {
               if (!(error instanceof Conflict) && error.code !== 'ENOENT') throw error;
               leftoverTemp = true;
@@ -1819,6 +1859,7 @@ export async function adoptLegacyHome(home, selectedRoots = []) {
   await refuseUnsafeLegacyTemps(home);
   await refuseUnsafeLegacyServiceDirs(home);
   await refuseDamagedLegacyRecords(home);
+  await refuseLegacyTempRenameCollision(home);
   const currentReceipt = statePaths(home).receipt;
   if (await pathExists(currentReceipt) &&
     !hasLegacyMarkers(home, await readCanonical(currentReceipt, 16 << 20)) &&
@@ -1907,6 +1948,7 @@ export async function adoptLegacyHome(home, selectedRoots = []) {
   if (legacyInstall && await adoptionResume(home)) await assertRewrittenSnapshotHash(home);
   if (hasLegacyJournal) await refuseUnrecognizedJournalAdoptTemp(home);
   if (legacyInstall) await writeAdoptionPending(home);
+  await refuseLegacyTempRenameCollision(home);
   if (hasLegacyJournal) {
     requireThat(!(await pathExists(currentJournal)), 'Найдены одновременно старый и новый журнал ks-kit');
     await rename(legacyJournal, currentJournal);
