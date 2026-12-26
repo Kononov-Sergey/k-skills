@@ -307,7 +307,8 @@ function ownedAdoptTemp(path, value) {
     return value.schema === 1 && txId && Array.isArray(value.entries) &&
       typeof value.snapshotHash === 'string' && value.snapshotHash.length === 64;
   }
-  if (path.endsWith('/.ks-kit-adopt.pending.ks-kit-adopt.tmp')) {
+  if (path.endsWith('/.ks-kit-adopt.pending.ks-kit-adopt.tmp') ||
+    path.endsWith('/ks-kit-adopt.pending.ks-kit-adopt.tmp')) {
     return value.schema === 1 && txId;
   }
   return value.schema === 1 && txId && Array.isArray(value.operations) &&
@@ -321,6 +322,10 @@ function homeFromAdoptPath(path) {
   if (path.endsWith('/.ks-kit-adopt.pending') || path.endsWith('/.ks-kit-adopt.pending.ks-kit-adopt.tmp') ||
     path.endsWith('/.ks-kit-journal.json') || path.endsWith('/.ks-kit-journal.json.ks-kit-adopt.tmp')) {
     return dirname(path);
+  }
+  if (path.endsWith('/ks-kit-adopt.pending') || path.endsWith('/ks-kit-adopt.pending.ks-kit-adopt.tmp')) {
+    const dir = dirname(path);
+    if (dir.endsWith('/.ks-kit/state') || dir.endsWith('/.k-skills/state')) return dirname(dirname(dir));
   }
   const marker = '/.ks-kit/';
   const index = path.lastIndexOf(marker);
@@ -355,7 +360,8 @@ async function adoptTempOwned(path) {
     if (error.code !== 'ENOENT' && !(error instanceof Conflict)) throw error;
   }
   if (!(await incompleteAdoptTemp(path))) return false;
-  if (path.endsWith('/.ks-kit-adopt.pending.ks-kit-adopt.tmp')) return true;
+  if (path.endsWith('/.ks-kit-adopt.pending.ks-kit-adopt.tmp') ||
+    path.endsWith('/ks-kit-adopt.pending.ks-kit-adopt.tmp')) return true;
   const home = homeFromAdoptPath(path);
   const snapshotTemp = /\/snapshot\.([a-f0-9-]{36})\.json\.ks-kit-adopt\.tmp$/.exec(path);
   if (snapshotTemp && home && !(await currentAdoptionTxIds(home)).has(snapshotTemp[1])) return false;
@@ -373,7 +379,8 @@ async function removeAdoptTemps(home) {
   const owned = [paths.journal + '.ks-kit-adopt.tmp', paths.receipt + '.ks-kit-adopt.tmp'];
   if (await pathExists(paths.state)) {
     for (const name of await readdir(paths.state)) {
-      if (/^snapshot\.[a-f0-9-]{36}\.json\.ks-kit-adopt\.tmp$/.test(name)) {
+      if (name === 'ks-kit-adopt.pending.ks-kit-adopt.tmp' ||
+        /^snapshot\.[a-f0-9-]{36}\.json\.ks-kit-adopt\.tmp$/.test(name)) {
         owned.push(join(paths.state, name));
       }
     }
@@ -691,9 +698,18 @@ async function currentAdoptionTxId(home) {
   return null;
 }
 
-async function readAdoptionPending(home) {
+function stateAdoptionPendingPath(state) {
+  return join(state, 'ks-kit-adopt.pending');
+}
+
+function adoptionPendingPaths(home) {
+  return [adoptionPendingPath(home), stateAdoptionPendingPath(statePaths(home).state),
+    stateAdoptionPendingPath(join(home, '.k-skills/state'))];
+}
+
+async function readPendingFile(path, home) {
   try {
-    const file = await readOrdinary(adoptionPendingPath(home), home, 1024, 0o600);
+    const file = await readOrdinary(path, home, 1024, 0o600);
     if (!file) return null;
     const value = parseStrictJson(file.bytes, { maxBytes: 1024, canonical: true });
     const keys = Object.keys(value ?? {});
@@ -721,9 +737,21 @@ async function readAdoptionPending(home) {
   }
 }
 
+async function locateOwnedPending(home) {
+  const ids = await currentAdoptionTxIds(home);
+  for (const path of adoptionPendingPaths(home)) {
+    const pending = await readPendingFile(path, home);
+    if (pending && ids.has(pending.txId)) return { path, pending };
+  }
+  return null;
+}
+
+async function readAdoptionPending(home) {
+  return (await locateOwnedPending(home))?.pending ?? null;
+}
+
 export async function ownedAdoptionPending(home) {
-  const pending = await readAdoptionPending(home);
-  return Boolean(pending && (await currentAdoptionTxIds(home)).has(pending.txId));
+  return Boolean(await locateOwnedPending(home));
 }
 
 async function adoptionPendingExists(home) {
@@ -789,14 +817,15 @@ async function adoptionResume(home) {
 }
 
 async function rememberRewrittenSnapshotHash(home, txId, hash) {
-  const pending = await readAdoptionPending(home);
-  if (!pending) return;
+  const located = await locateOwnedPending(home);
+  if (!located) return;
+  const pending = located.pending;
   const rewritten = { ...(pending.rewritten ?? {}), [txId]: hash };
   if (pending.rewritten?.[txId] === hash &&
     (pending.txId !== txId || pending.rewrittenHash === hash)) return;
   const next = { ...pending, rewritten };
   if (pending.txId === txId) next.rewrittenHash = hash;
-  await writeCanonical(adoptionPendingPath(home), next);
+  await writeCanonical(located.path, next);
 }
 
 async function assertResumeLegacySnapshotBytes(home) {
@@ -864,7 +893,7 @@ async function assertRewrittenSnapshotHash(home) {
 }
 
 async function writeAdoptionPending(home) {
-  if (await adoptionPendingExists(home) || await pathExists(adoptionPendingPath(home))) return;
+  if (await adoptionPendingExists(home)) return;
   const txId = await currentAdoptionTxId(home);
   if (!txId) return;
   const pending = { schema: 1, txId, adopted: true };
@@ -872,7 +901,18 @@ async function writeAdoptionPending(home) {
   if (snapshotHash) pending.snapshotHash = snapshotHash;
   if (await pathExists(join(home, '.ks-kit'))) pending.preexistingCurrent = true;
   if (await installerCreatedKitHome(home)) pending.createdKitHome = true;
-  await writeCanonical(adoptionPendingPath(home), pending);
+  for (const path of adoptionPendingPaths(home)) {
+    const dir = dirname(path);
+    if (!(await pathExists(dir)) || await pathExists(path)) continue;
+    await writeCanonical(path, pending);
+    return;
+  }
+  if (await pathExists(adoptionPendingPath(home))) {
+    await ensureDir(join(home, '.ks-kit'));
+    await ensureDir(statePaths(home).state);
+    const path = stateAdoptionPendingPath(statePaths(home).state);
+    if (!(await pathExists(path))) await writeCanonical(path, pending);
+  }
 }
 
 export async function preexistingCurrentHome(home) {
@@ -1065,6 +1105,18 @@ async function ownedLegacyTemps(home) {
 }
 
 async function ownedStateName(home, dir, name) {
+  if (name === 'ks-kit-adopt.pending') {
+    const pending = await readPendingFile(join(dir, name), home);
+    return Boolean(pending && (await currentAdoptionTxIds(home)).has(pending.txId));
+  }
+  if (name === 'ks-kit-adopt.pending.ks-kit-adopt.tmp') {
+    try {
+      return await adoptTempOwned(join(dir, name));
+    } catch (error) {
+      if (error.code !== 'ENOENT' && !(error instanceof Conflict)) throw error;
+      return false;
+    }
+  }
   if (name === 'receipt.json') return ownedCompletedReceipt(dir);
   if (new RegExp(`^snapshot\\.${legacyUuid}\\.json$`).test(name)) {
     return await ownedSnapshotFile(join(dir, name), name) &&
@@ -1099,11 +1151,13 @@ async function moveOwnedEntries(from, to, owned, keepEmpty = false) {
 }
 
 export async function finishAdoption(home, recoveredTxId = null) {
-  const pending = await readAdoptionPending(home);
-  if (!pending) return;
   const current = await currentAdoptionTxId(home);
-  if (pending.txId !== recoveredTxId && pending.txId !== current) return;
-  await unlink(adoptionPendingPath(home));
+  for (const path of adoptionPendingPaths(home)) {
+    const pending = await readPendingFile(path, home);
+    if (!pending) continue;
+    if (pending.txId !== recoveredTxId && pending.txId !== current) continue;
+    await unlink(path);
+  }
 }
 
 async function rewriteLegacyState(home) {
