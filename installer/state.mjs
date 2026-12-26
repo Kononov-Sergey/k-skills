@@ -1026,15 +1026,23 @@ function homeFromStatePath(path) {
   return dirname(dirname(dirname(path)));
 }
 
+function installerJournalShape(value) {
+  return value?.schema === 1 && adoptionTxPattern.test(value.txId) &&
+    ['prepare', 'apply'].includes(value.phase) && Array.isArray(value.operations) &&
+    typeof value.snapshotHash === 'string' && value.snapshotHash.length === 64 &&
+    ['before', 'after', 'previousSnapshot', 'createdServiceDirs', 'createdTargetDirs',
+      'removedTargetDirs', 'affectedDirs'].every((key) => Object.hasOwn(value, key));
+}
+
+function installerReceiptShape(value) {
+  return value?.schema === 1 && adoptionTxPattern.test(value.txId) &&
+    Array.isArray(value.entries) && typeof value.snapshotHash === 'string' && value.snapshotHash.length === 64;
+}
+
 async function ownedJournalFile(path) {
   try {
     const value = parseStrictJson(await readFile(path), { canonical: true, maxBytes: 64 << 20 });
-    return value?.schema === 1 && adoptionTxPattern.test(value.txId) &&
-      ['prepare', 'apply'].includes(value.phase) && Array.isArray(value.operations) &&
-      typeof value.snapshotHash === 'string' && value.snapshotHash.length === 64 &&
-      ['before', 'after', 'previousSnapshot', 'createdServiceDirs', 'createdTargetDirs',
-        'removedTargetDirs', 'affectedDirs'].every((key) => Object.hasOwn(value, key)) &&
-      journalBelongsToHome(dirname(path), value);
+    return installerJournalShape(value) && journalBelongsToHome(dirname(path), value);
   } catch (error) {
     if (error.code !== 'ENOENT' && !(error instanceof Conflict)) throw error;
     return false;
@@ -1071,12 +1079,23 @@ async function readableCanonical(path, maxBytes) {
 async function installerReceiptFile(path) {
   try {
     const value = parseStrictJson(await readFile(path), { canonical: true, maxBytes: 16 << 20 });
-    return value?.schema === 1 && adoptionTxPattern.test(value.txId) &&
-      Array.isArray(value.entries) && typeof value.snapshotHash === 'string' && value.snapshotHash.length === 64;
+    return installerReceiptShape(value);
   } catch (error) {
     if (error.code !== 'ENOENT' && !(error instanceof Conflict)) throw error;
     return false;
   }
+}
+
+async function refuseNoncanonicalInstallerRecord(path, maxBytes, shaped) {
+  if (!(await pathExists(path)) || await readableCanonical(path, maxBytes)) return;
+  let value;
+  try {
+    value = parseStrictJson(await readFile(path), { canonical: false, maxBytes });
+  } catch (error) {
+    if (error.code !== 'ENOENT' && !(error instanceof Conflict)) throw error;
+    return;
+  }
+  requireThat(!shaped(value), 'Noncanonical JSON');
 }
 
 async function ownedReceiptFile(path) {
@@ -1488,6 +1507,10 @@ async function releaseAbandonedPending(home) {
 
 export async function adoptLegacyHome(home, selectedRoots = []) {
   await releaseAbandonedPending(home);
+  await refuseNoncanonicalInstallerRecord(join(home, '.k-skills/state/receipt.json'), 16 << 20, installerReceiptShape);
+  await refuseNoncanonicalInstallerRecord(statePaths(home).receipt, 16 << 20, installerReceiptShape);
+  await refuseNoncanonicalInstallerRecord(join(home, '.k-skills-journal.json'), 64 << 20, installerJournalShape);
+  await refuseNoncanonicalInstallerRecord(statePaths(home).journal, 64 << 20, installerJournalShape);
   const currentReceipt = statePaths(home).receipt;
   if (await pathExists(currentReceipt) &&
     !hasLegacyMarkers(home, await readCanonical(currentReceipt, 16 << 20)) &&
