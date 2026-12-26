@@ -1661,6 +1661,20 @@ test('a missing 0.1.0 snapshot is not treated as a missing completed install', a
   await assert.rejects(stat(join(home, '.ks-kit/state/receipt.json')), { code: 'ENOENT' });
 });
 
+test('a missing snapshot behind an empty 0.1.0 receipt is not treated as a missing install', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  const rollback = await planRollback(context, await readReceipt(context));
+  await applyPlan(context, rollback, rollback.prepared, () => {});
+  await relocateToLegacyHome(home);
+  const receipt = parseStrictJson(await readFile(join(home, '.k-skills/state/receipt.json')), { canonical: true });
+  assert.deepEqual(receipt.entries, []);
+  await unlink(join(home, '.k-skills/state/snapshot.' + receipt.txId + '.json'));
+  await assert.rejects(readReceipt(context), /Missing or damaged snapshot/);
+  assert.equal((await stat(join(home, '.k-skills/state/receipt.json'))).isFile(), true);
+  await assert.rejects(stat(join(home, '.ks-kit/state/receipt.json')), { code: 'ENOENT' });
+});
+
 test('adoption leaves an unowned UUID snapshot file in HOME/.k-skills/state', async (t) => {
   const { context, home, prepared, plan } = await fixture(t);
   await applyPlan(context, await plan('install', null), prepared, () => {});

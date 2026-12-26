@@ -574,8 +574,7 @@ async function assertLegacySnapshotHashes(home) {
         'Missing or damaged snapshot');
       remember(receipt.txId, receipt.snapshotHash, true);
     } else {
-      requireThat(!(Array.isArray(receipt.entries) && receipt.entries.length > 0),
-        'Missing or damaged snapshot');
+      requireThat(((await lstat(receiptPath)).mode & 0o777) !== 0o600, 'Missing or damaged snapshot');
     }
   }
   const journalPath = await ownedJournalFile(statePaths(home).journal) ? statePaths(home).journal :
@@ -828,7 +827,7 @@ async function ownedCompletedReceipt(dir) {
   const name = 'snapshot.' + receipt.txId + '.json';
   const snapshotPath = join(dir, name);
   if (await ownedSnapshotFile(snapshotPath, name)) return true;
-  return Array.isArray(receipt.entries) && receipt.entries.length > 0 && !(await pathExists(snapshotPath));
+  return !(await pathExists(snapshotPath)) && ((await lstat(receiptPath)).mode & 0o777) === 0o600;
 }
 
 async function damagedReferencedSnapshot(dir) {
