@@ -1294,7 +1294,8 @@ test('adoption resumes after a crash that moved the receipt before the snapshot'
   const receipt = parseStrictJson(await readFile(join(home, '.k-skills/state/receipt.json')), { canonical: true });
   await mkdir(join(home, '.ks-kit/state'), { recursive: true, mode: 0o700 });
   await rename(join(home, '.k-skills/state/receipt.json'), join(home, '.ks-kit/state/receipt.json'));
-  await writeFile(join(home, '.ks-kit-adopt.pending'), encode({ schema: 1, txId: receipt.txId }), { mode: 0o600 });
+  await writeFile(join(home, '.ks-kit-adopt.pending'), encode({ schema: 1, txId: receipt.txId, adopted: true }),
+    { mode: 0o600 });
   const adopted = await readReceipt(context);
   assert.equal(adopted.entries[0].source, 'ks-kit-bundled');
   assert.equal((await stat(join(home, '.ks-kit/state/snapshot.' + receipt.txId + '.json'))).isFile(), true);
@@ -2676,4 +2677,129 @@ test('adoption resumes after a crash that left a complete fallback pending adopt
   assert.equal(adopted.entries[0].source, 'ks-kit-bundled');
   await assert.rejects(stat(temps[0]), { code: 'ENOENT' });
   assert.equal(await readFile(join(home, '.ks-kit-adopt.pending'), 'utf8'), 'personal\n');
+});
+
+test('legacy reinstall recovery resumes after refreshing the previous snapshot hash', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  crash(context, 'applied-file', 'reinstall');
+  await relocateToLegacyHome(home);
+  const journal = parseStrictJson(await readFile(join(home, '.k-skills-journal.json')), { canonical: true });
+  const stop = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import fs from 'node:fs/promises';
+    import { syncBuiltinESMExports } from 'node:module';
+    let activeWrites = 0;
+    const rename = fs.rename;
+    fs.rename = async (from, to) => {
+      const result = await rename(from, to);
+      if (String(from).includes('/snapshot.') && String(from).endsWith('.ks-kit-adopt.tmp') &&
+        String(to).endsWith('/snapshot.' + process.env.ACTIVE_TX + '.json')) {
+        activeWrites += 1;
+        if (activeWrites >= 2) process.kill(process.pid, 'SIGKILL');
+      }
+      return result;
+    };
+    syncBuiltinESMExports();
+    const { adoptLegacyHome } = await import(${JSON.stringify(new URL('../../installer/state.mjs', import.meta.url).href)});
+    await adoptLegacyHome(process.env.HOME);
+  `], { env: { ...context.env, ACTIVE_TX: journal.txId }, encoding: 'utf8', timeout: 10000 });
+  assert.equal(stop.signal, 'SIGKILL', stop.stderr);
+  const recovery = await readRecovery(context);
+  assert.ok(recovery);
+  await recover(context, recovery);
+  assert.equal(await hasJournal(home), false);
+  assert.equal((await readReceipt(context)).entries[0].source, 'ks-kit-bundled');
+});
+
+test('interrupted 0.1.0 adoption does not rewrite a damaged receipt hash after snapshot rewrite', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  await relocateToLegacyHome(home);
+  const stop = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import fs from 'node:fs/promises';
+    import { syncBuiltinESMExports } from 'node:module';
+    const rename = fs.rename;
+    fs.rename = async (from, to) => {
+      const result = await rename(from, to);
+      if (String(from).includes('/snapshot.') && String(from).endsWith('.ks-kit-adopt.tmp')) {
+        process.kill(process.pid, 'SIGKILL');
+      }
+      return result;
+    };
+    syncBuiltinESMExports();
+    const { adoptLegacyHome } = await import(${JSON.stringify(new URL('../../installer/state.mjs', import.meta.url).href)});
+    await adoptLegacyHome(process.env.HOME);
+  `], { env: context.env, encoding: 'utf8', timeout: 10000 });
+  assert.equal(stop.signal, 'SIGKILL', stop.stderr);
+  const receiptPath = statePaths(home).receipt;
+  const receipt = parseStrictJson(await readFile(receiptPath), { canonical: true });
+  const original = receipt.snapshotHash;
+  receipt.snapshotHash = (original[0] === 'a' ? 'b' : 'a') + original.slice(1);
+  await writeFile(receiptPath, encode(receipt), { mode: 0o600 });
+  await assert.rejects(readReceipt(context), /Missing or damaged snapshot/);
+  assert.equal(parseStrictJson(await readFile(receiptPath), { canonical: true }).snapshotHash, receipt.snapshotHash);
+});
+
+test('interrupted 0.1.0 adoption beside an unowned pending marker does not rewrite a damaged receipt hash', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  await relocateToLegacyHome(home);
+  await writeFile(join(home, '.ks-kit-adopt.pending'), 'personal\n', { mode: 0o600 });
+  const stop = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import fs from 'node:fs/promises';
+    import { syncBuiltinESMExports } from 'node:module';
+    const rename = fs.rename;
+    fs.rename = async (from, to) => {
+      const result = await rename(from, to);
+      if (String(from).includes('/snapshot.') && String(from).endsWith('.ks-kit-adopt.tmp')) {
+        process.kill(process.pid, 'SIGKILL');
+      }
+      return result;
+    };
+    syncBuiltinESMExports();
+    const { adoptLegacyHome } = await import(${JSON.stringify(new URL('../../installer/state.mjs', import.meta.url).href)});
+    await adoptLegacyHome(process.env.HOME);
+  `], { env: context.env, encoding: 'utf8', timeout: 10000 });
+  assert.equal(stop.signal, 'SIGKILL', stop.stderr);
+  const receiptPath = statePaths(home).receipt;
+  const receipt = parseStrictJson(await readFile(receiptPath), { canonical: true });
+  const original = receipt.snapshotHash;
+  receipt.snapshotHash = (original[0] === 'a' ? 'b' : 'a') + original.slice(1);
+  await writeFile(receiptPath, encode(receipt), { mode: 0o600 });
+  await assert.rejects(readReceipt(context), /Missing or damaged snapshot/);
+  assert.equal(parseStrictJson(await readFile(receiptPath), { canonical: true }).snapshotHash, receipt.snapshotHash);
+  assert.equal(await readFile(join(home, '.ks-kit-adopt.pending'), 'utf8'), 'personal\n');
+});
+
+test('completed 0.1.0 adoption leaves a schema and transaction marker in place', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  await relocateToLegacyHome(home);
+  const receipt = parseStrictJson(await readFile(join(home, '.k-skills/state/receipt.json')), { canonical: true });
+  const marker = encode({ schema: 1, txId: receipt.txId });
+  await writeFile(join(home, '.ks-kit-adopt.pending'), marker, { mode: 0o600 });
+  const adopted = await readReceipt(context);
+  assert.equal(adopted.entries[0].source, 'ks-kit-bundled');
+  assert.equal(await readFile(join(home, '.ks-kit-adopt.pending'), 'utf8'), marker.toString());
+});
+
+test('native verify leaves a schema and transaction marker in place', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  const receipt = parseStrictJson(await readFile(statePaths(home).receipt), { canonical: true });
+  const marker = encode({ schema: 1, txId: receipt.txId });
+  await writeFile(join(home, '.ks-kit-adopt.pending'), marker, { mode: 0o600 });
+  assert.equal((await readReceipt(context)).entries[0].source, 'ks-kit-bundled');
+  assert.equal(await readFile(join(home, '.ks-kit-adopt.pending'), 'utf8'), marker.toString());
+});
+
+test('completed 0.1.0 adoption leaves a personal pending temporary file starting with { in place', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  await relocateToLegacyHome(home);
+  const temp = join(home, '.ks-kit-adopt.pending.ks-kit-adopt.tmp');
+  await writeFile(temp, '{personal notes\n', { mode: 0o600 });
+  const adopted = await readReceipt(context);
+  assert.equal(adopted.entries[0].source, 'ks-kit-bundled');
+  assert.equal(await readFile(temp, 'utf8'), '{personal notes\n');
 });

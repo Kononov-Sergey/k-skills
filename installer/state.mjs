@@ -309,7 +309,7 @@ function ownedAdoptTemp(path, value) {
   }
   if (path.endsWith('/.ks-kit-adopt.pending.ks-kit-adopt.tmp') ||
     path.endsWith('/ks-kit-adopt.pending.ks-kit-adopt.tmp')) {
-    return value.schema === 1 && txId;
+    return value.schema === 1 && txId && ownedPendingRecord(value);
   }
   return value.schema === 1 && txId && Array.isArray(value.operations) &&
     Array.isArray(value.after) && value.blobs !== null && typeof value.blobs === 'object' &&
@@ -361,7 +361,10 @@ async function adoptTempOwned(path) {
   }
   if (!(await incompleteAdoptTemp(path))) return false;
   if (path.endsWith('/.ks-kit-adopt.pending.ks-kit-adopt.tmp') ||
-    path.endsWith('/ks-kit-adopt.pending.ks-kit-adopt.tmp')) return true;
+    path.endsWith('/ks-kit-adopt.pending.ks-kit-adopt.tmp')) {
+    const bytes = await readFile(path);
+    return bytes.length === 0 || bytes.toString('utf8').trimStart().startsWith('{"schema"');
+  }
   const home = homeFromAdoptPath(path);
   const snapshotTemp = /\/snapshot\.([a-f0-9-]{36})\.json\.ks-kit-adopt\.tmp$/.exec(path);
   if (snapshotTemp && home && !(await currentAdoptionTxIds(home)).has(snapshotTemp[1])) return false;
@@ -470,6 +473,7 @@ async function refreshReceiptHashes(home) {
         const previous = snapshot.before && hashes.get(snapshot.before.txId);
         if (!previous || previous === snapshot.before.snapshotHash) continue;
         snapshot.before.snapshotHash = previous;
+        await rememberRefreshedSnapshotHash(home, snapshot.txId, digest(encode(snapshot)));
         await writeCanonical(snapshotPath, snapshot);
         changed = true;
       }
@@ -638,6 +642,15 @@ function adoptionPendingPath(home) {
 
 const adoptionTxPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 
+function ownedPendingRecord(value) {
+  return Boolean(value && (value.adopted === true || value.createdKitHome === true ||
+    value.preexistingCurrent === true ||
+    (typeof value.snapshotHash === 'string' && value.snapshotHash.length === 64) ||
+    (typeof value.rewrittenHash === 'string' && value.rewrittenHash.length === 64) ||
+    (value.rewritten && typeof value.rewritten === 'object' && !Array.isArray(value.rewritten)) ||
+    (value.refreshed && typeof value.refreshed === 'object' && !Array.isArray(value.refreshed))));
+}
+
 async function currentAdoptionTxIds(home) {
   const ids = new Set();
   for (const [path, limit] of [
@@ -714,8 +727,12 @@ async function readPendingFile(path, home) {
     const value = parseStrictJson(file.bytes, { maxBytes: 1024, canonical: true });
     const keys = Object.keys(value ?? {});
     const allowed = new Set(['schema', 'txId', 'preexistingCurrent', 'createdKitHome', 'adopted',
-      'snapshotHash', 'rewrittenHash', 'rewritten']);
+      'snapshotHash', 'rewrittenHash', 'rewritten', 'refreshed']);
     const rewritten = value?.rewritten;
+    const refreshed = value?.refreshed;
+    const hashMap = (map) => map === undefined || (map !== null && typeof map === 'object' &&
+      !Array.isArray(map) && Object.entries(map).every(([txId, hash]) =>
+        adoptionTxPattern.test(txId) && typeof hash === 'string' && hash.length === 64));
     if (value?.schema === 1 && adoptionTxPattern.test(value?.txId) &&
       keys.every((key) => allowed.has(key)) && keys.includes('schema') && keys.includes('txId') &&
       (value.preexistingCurrent === undefined || typeof value.preexistingCurrent === 'boolean') &&
@@ -725,9 +742,7 @@ async function readPendingFile(path, home) {
         (typeof value.snapshotHash === 'string' && value.snapshotHash.length === 64)) &&
       (value.rewrittenHash === undefined ||
         (typeof value.rewrittenHash === 'string' && value.rewrittenHash.length === 64)) &&
-      (rewritten === undefined || (rewritten !== null && typeof rewritten === 'object' &&
-        !Array.isArray(rewritten) && Object.entries(rewritten).every(([txId, hash]) =>
-          adoptionTxPattern.test(txId) && typeof hash === 'string' && hash.length === 64)))) {
+      hashMap(rewritten) && hashMap(refreshed)) {
       return value;
     }
     return null;
@@ -741,7 +756,7 @@ async function locateOwnedPending(home) {
   const ids = await currentAdoptionTxIds(home);
   for (const path of adoptionPendingPaths(home)) {
     const pending = await readPendingFile(path, home);
-    if (pending && ids.has(pending.txId)) return { path, pending };
+    if (pending && ownedPendingRecord(pending) && ids.has(pending.txId)) return { path, pending };
   }
   return null;
 }
@@ -828,6 +843,16 @@ async function rememberRewrittenSnapshotHash(home, txId, hash) {
   await writeCanonical(located.path, next);
 }
 
+async function rememberRefreshedSnapshotHash(home, txId, hash) {
+  const located = await locateOwnedPending(home);
+  if (!located) return;
+  if (located.pending.refreshed?.[txId] === hash) return;
+  await writeCanonical(located.path, {
+    ...located.pending,
+    refreshed: { ...(located.pending.refreshed ?? {}), [txId]: hash },
+  });
+}
+
 async function assertResumeLegacySnapshotBytes(home) {
   const recorded = new Map();
   const remember = (txId, hash) => {
@@ -888,7 +913,8 @@ async function assertRewrittenSnapshotHash(home) {
       throw error;
     }
     if (hasLegacyMarkers(home, snapshot)) continue;
-    requireThat(digest(await readFile(snapshotPath)) === hash, 'Missing or damaged snapshot');
+    const accepted = new Set([hash, pending.refreshed?.[txId]].filter(Boolean));
+    requireThat(accepted.has(digest(await readFile(snapshotPath))), 'Missing or damaged snapshot');
   }
 }
 
@@ -903,16 +929,22 @@ async function writeAdoptionPending(home) {
   if (await installerCreatedKitHome(home)) pending.createdKitHome = true;
   for (const path of adoptionPendingPaths(home)) {
     const dir = dirname(path);
-    if (!(await pathExists(dir)) || await pathExists(path)) continue;
+    if (!(await pathExists(dir)) || !(await pendingDestinationFree(path))) continue;
     await writeCanonical(path, pending);
     return;
   }
-  if (await pathExists(adoptionPendingPath(home))) {
+  if (!(await pendingDestinationFree(adoptionPendingPath(home)))) {
     await ensureDir(join(home, '.ks-kit'));
     await ensureDir(statePaths(home).state);
     const path = stateAdoptionPendingPath(statePaths(home).state);
-    if (!(await pathExists(path))) await writeCanonical(path, pending);
+    if (await pendingDestinationFree(path)) await writeCanonical(path, pending);
   }
+}
+
+async function pendingDestinationFree(path) {
+  if (await pathExists(path)) return false;
+  const temp = path + '.ks-kit-adopt.tmp';
+  return !(await pathExists(temp)) || await adoptTempOwned(temp);
 }
 
 export async function preexistingCurrentHome(home) {
@@ -1155,7 +1187,7 @@ export async function releaseOwnedStatePending(home) {
   for (const path of [stateAdoptionPendingPath(statePaths(home).state),
     stateAdoptionPendingPath(join(home, '.k-skills/state'))]) {
     const pending = await readPendingFile(path, home);
-    if (pending && ids.has(pending.txId)) await unlink(path);
+    if (pending && ownedPendingRecord(pending) && ids.has(pending.txId)) await unlink(path);
   }
 }
 
@@ -1163,7 +1195,7 @@ export async function finishAdoption(home, recoveredTxId = null) {
   const current = await currentAdoptionTxId(home);
   for (const path of adoptionPendingPaths(home)) {
     const pending = await readPendingFile(path, home);
-    if (!pending) continue;
+    if (!pending || !ownedPendingRecord(pending)) continue;
     if (pending.txId !== recoveredTxId && pending.txId !== current) continue;
     await unlink(path);
   }
@@ -1203,6 +1235,15 @@ async function rewriteLegacyState(home) {
       if (pending) await rememberRewrittenSnapshotHash(home, snapshot.txId, digest(encode(next)));
       await writeCanonical(snapshotPath, next);
       changed = true;
+    }
+    if (resume && await pathExists(paths.receipt)) {
+      const receipt = await readCanonical(paths.receipt, 16 << 20);
+      const snapshotPath = paths.snapshot(receipt.txId);
+      const pending = await readAdoptionPending(home);
+      if (pending?.snapshotHash && await pathExists(snapshotPath) &&
+        receipt.snapshotHash !== digest(await readFile(snapshotPath))) {
+        requireThat(receipt.snapshotHash === pending.snapshotHash, 'Missing or damaged snapshot');
+      }
     }
     if (await pathExists(paths.receipt)) {
       const receipt = await readCanonical(paths.receipt, 16 << 20);
