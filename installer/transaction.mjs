@@ -432,6 +432,11 @@ export async function recover(context, recovery) {
       if (legacy !== dir && await adoptionPending(home)) await removeOwnDir(legacy, home);
     }
     await removeAdoptionServiceParent(home, journal);
+    if (await adoptionPending(home) && !(await preexistingCurrentHome(home)) &&
+      !(await inspectPathChain(statePaths(home).receipt, home))) {
+      await removeOwnDir(statePaths(home).state, home);
+      await removeOwnDir(join(home, '.ks-kit'), home);
+    }
   }
   await closeJournal(home, journal);
   await finishAdoption(home, journal.txId);
