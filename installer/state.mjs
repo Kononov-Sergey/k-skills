@@ -777,15 +777,30 @@ export async function adoptionCreatedKitHome(home) {
   return (await readAdoptionPending(home))?.createdKitHome === true;
 }
 
+function recordBelongsToHome(home, paths) {
+  return paths.every((path) => path === home || path?.startsWith(home + '/'));
+}
+
 function journalBelongsToHome(home, value) {
-  const paths = [
+  return recordBelongsToHome(home, [
     ...(value?.operations ?? []).map((operation) => operation.path),
     ...(value?.createdServiceDirs ?? []),
     ...(value?.createdTargetDirs ?? []),
     ...(value?.removedTargetDirs ?? []),
     ...(value?.affectedDirs ?? []),
-  ];
-  return paths.every((path) => path === home || path?.startsWith(home + '/'));
+  ]);
+}
+
+function snapshotBelongsToHome(home, value) {
+  return journalBelongsToHome(home, value);
+}
+
+function receiptBelongsToHome(home, value) {
+  return (value?.entries ?? []).every((entry) => entry?.root === home || entry?.root?.startsWith(home + '/'));
+}
+
+function homeFromStatePath(path) {
+  return dirname(dirname(dirname(path)));
 }
 
 async function ownedJournalFile(path) {
@@ -830,7 +845,7 @@ async function readableCanonical(path, maxBytes) {
   }
 }
 
-async function ownedReceiptFile(path) {
+async function installerReceiptFile(path) {
   try {
     const value = parseStrictJson(await readFile(path), { canonical: true, maxBytes: 16 << 20 });
     return value?.schema === 1 && adoptionTxPattern.test(value.txId) &&
@@ -839,6 +854,11 @@ async function ownedReceiptFile(path) {
     if (error.code !== 'ENOENT' && !(error instanceof Conflict)) throw error;
     return false;
   }
+}
+
+async function ownedReceiptFile(path) {
+  if (!(await installerReceiptFile(path))) return false;
+  return receiptBelongsToHome(homeFromStatePath(path), await readCanonical(path, 16 << 20));
 }
 
 async function ownedCompletedReceipt(dir) {
@@ -851,6 +871,16 @@ async function ownedCompletedReceipt(dir) {
   return !(await pathExists(snapshotPath)) && ((await lstat(receiptPath)).mode & 0o777) === 0o600;
 }
 
+async function installerCompletedReceipt(dir) {
+  const receiptPath = join(dir, 'receipt.json');
+  if (!(await installerReceiptFile(receiptPath))) return false;
+  const receipt = await readCanonical(receiptPath, 16 << 20);
+  const name = 'snapshot.' + receipt.txId + '.json';
+  const snapshotPath = join(dir, name);
+  if (await installerSnapshotFile(snapshotPath, name)) return true;
+  return !(await pathExists(snapshotPath)) && ((await lstat(receiptPath)).mode & 0o777) === 0o600;
+}
+
 async function damagedReferencedSnapshot(dir) {
   const receiptPath = join(dir, 'receipt.json');
   if (!(await ownedReceiptFile(receiptPath))) return false;
@@ -860,7 +890,7 @@ async function damagedReferencedSnapshot(dir) {
   return await pathExists(snapshotPath) && !(await ownedSnapshotFile(snapshotPath, name));
 }
 
-async function ownedSnapshotFile(path, name) {
+async function installerSnapshotFile(path, name) {
   try {
     const value = parseStrictJson(await readFile(path), { canonical: true, maxBytes: 128 << 20 });
     const txId = name.slice('snapshot.'.length, name.indexOf('.json'));
@@ -873,6 +903,11 @@ async function ownedSnapshotFile(path, name) {
     if (error.code !== 'ENOENT' && !(error instanceof Conflict)) throw error;
     return false;
   }
+}
+
+async function ownedSnapshotFile(path, name) {
+  if (!(await installerSnapshotFile(path, name))) return false;
+  return snapshotBelongsToHome(homeFromStatePath(path), await readCanonical(path, 128 << 20));
 }
 
 async function ownedSnapshotName(dir, name) {
@@ -1161,7 +1196,9 @@ export async function adoptLegacyHome(home, selectedRoots = []) {
   if (await pathExists(currentReceipt) &&
     !hasLegacyMarkers(home, await readCanonical(currentReceipt, 16 << 20)) &&
     !(await adoptionPendingExists(home))) {
-    requireThat(!(await ownedLegacyState(home)), 'Найдены одновременно ~/.k-skills и ~/.ks-kit');
+    requireThat(!(await ownedLegacyState(home) ||
+      await installerCompletedReceipt(join(home, '.k-skills/state'))),
+      'Найдены одновременно ~/.k-skills и ~/.ks-kit');
     const leftoverJournal = join(home, '.k-skills-journal.json');
     if (await ownedJournalFile(leftoverJournal)) {
       const journal = await readCanonical(leftoverJournal, 64 << 20);

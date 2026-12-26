@@ -1770,6 +1770,46 @@ test('adoption leaves a full installer snapshot copied from another HOME in plac
   await readReceipt(context);
   assert.deepEqual(await readFile(target), before);
   await assert.rejects(stat(join(home, '.ks-kit/state/snapshot.' + donorReceipt.txId + '.json')), { code: 'ENOENT' });
+  const verify = spawnSync(process.execPath, [new URL('../../installer/cli.mjs', import.meta.url).pathname, 'verify'],
+    { env: context.env, encoding: 'utf8' });
+  assert.equal(verify.status, 0, verify.stderr + verify.stdout);
+  assert.match(verify.stdout, /Проверка пройдена/);
+  assert.deepEqual(await readFile(target), before);
+});
+
+test('verify leaves a lone full installer snapshot copied from another HOME in place', async (t) => {
+  const { context, home } = await fixture(t);
+  const donor = await fixture(t);
+  await applyPlan(donor.context, await donor.plan('install', null), donor.prepared, () => {});
+  await relocateToLegacyHome(donor.home);
+  const donorReceipt = parseStrictJson(await readFile(join(donor.home, '.k-skills/state/receipt.json')), { canonical: true });
+  const source = join(donor.home, '.k-skills/state/snapshot.' + donorReceipt.txId + '.json');
+  await mkdir(join(home, '.k-skills/state'), { recursive: true, mode: 0o700 });
+  const target = join(home, '.k-skills/state/snapshot.' + donorReceipt.txId + '.json');
+  await copyFile(source, target);
+  const before = await readFile(target);
+  await readReceipt(context);
+  assert.deepEqual(await readFile(target), before);
+  await assert.rejects(stat(join(home, '.ks-kit')), { code: 'ENOENT' });
+});
+
+test('verify leaves a full installer receipt and snapshot copied from another HOME in place', async (t) => {
+  const { context, home } = await fixture(t);
+  const donor = await fixture(t);
+  await applyPlan(donor.context, await donor.plan('install', null), donor.prepared, () => {});
+  await relocateToLegacyHome(donor.home);
+  const donorReceipt = parseStrictJson(await readFile(join(donor.home, '.k-skills/state/receipt.json')), { canonical: true });
+  await mkdir(join(home, '.k-skills/state'), { recursive: true, mode: 0o700 });
+  const receiptTarget = join(home, '.k-skills/state/receipt.json');
+  const snapshotTarget = join(home, '.k-skills/state/snapshot.' + donorReceipt.txId + '.json');
+  await copyFile(join(donor.home, '.k-skills/state/receipt.json'), receiptTarget);
+  await copyFile(join(donor.home, '.k-skills/state/snapshot.' + donorReceipt.txId + '.json'), snapshotTarget);
+  const receiptBefore = await readFile(receiptTarget);
+  const snapshotBefore = await readFile(snapshotTarget);
+  await readReceipt(context);
+  assert.deepEqual(await readFile(receiptTarget), receiptBefore);
+  assert.deepEqual(await readFile(snapshotTarget), snapshotBefore);
+  await assert.rejects(stat(join(home, '.ks-kit/state/receipt.json')), { code: 'ENOENT' });
 });
 
 test('adoption leaves a full installer journal copied from another HOME in place', async (t) => {
@@ -1785,6 +1825,11 @@ test('adoption leaves a full installer journal copied from another HOME in place
   assert.equal(receipt.entries.length, 1);
   assert.deepEqual(await readFile(join(home, '.k-skills-journal.json')), before);
   await assert.rejects(stat(join(home, '.ks-kit-journal.json')), { code: 'ENOENT' });
+  const verify = spawnSync(process.execPath, [new URL('../../installer/cli.mjs', import.meta.url).pathname, 'verify'],
+    { env: context.env, encoding: 'utf8' });
+  assert.equal(verify.status, 0, verify.stderr + verify.stdout);
+  assert.match(verify.stdout, /Проверка пройдена/);
+  assert.deepEqual(await readFile(join(home, '.k-skills-journal.json')), before);
 });
 
 test('adoption retry leaves an unrelated partial snapshot adopt temp under a foreign UUID', async (t) => {
