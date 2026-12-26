@@ -1258,7 +1258,6 @@ async function refuseDamagedLegacyRecords(home) {
               await readCanonical(join(dir, name), 64 << 20);
             } catch (error) {
               if (!(error instanceof Conflict) && error.code !== 'ENOENT') throw error;
-              leftoverTemp = true;
             }
           }
         }
@@ -1860,6 +1859,12 @@ export async function adoptLegacyHome(home, selectedRoots = []) {
   await refuseUnsafeLegacyServiceDirs(home);
   await refuseDamagedLegacyRecords(home);
   await refuseLegacyTempRenameCollision(home);
+  const pendingCurrentJournal = statePaths(home).journal;
+  if (await hasLegacyInstall(home) && await pathExists(pendingCurrentJournal) &&
+    !(await ownedJournalFile(pendingCurrentJournal)) &&
+    !(await readableJson(pendingCurrentJournal, 64 << 20))) {
+    await readCanonical(pendingCurrentJournal, 64 << 20);
+  }
   const currentReceipt = statePaths(home).receipt;
   if (await pathExists(currentReceipt) &&
     !hasLegacyMarkers(home, await readCanonical(currentReceipt, 16 << 20)) &&

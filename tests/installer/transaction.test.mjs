@@ -3670,3 +3670,44 @@ test('legacy 0.1.0 adoption succeeds beside a personal journal and an empty fore
   assert.equal(await readFile(journalPath, 'utf8'), '{"note":"personal journal"}\n');
   assert.equal((await stat(foreign)).size, 0);
 });
+
+test('an unreadable current journal beside a completed 0.1.0 install does not move the installation', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  await relocateToLegacyHome(home);
+  const personal = join(home, '.ks-kit-journal.json');
+  await writeFile(personal, '{', { mode: 0o600 });
+  await assert.rejects(readReceipt(context), /Invalid JSON|Noncanonical JSON|Missing or damaged snapshot/);
+  assert.equal(await readFile(personal, 'utf8'), '{');
+  assert.equal((await stat(join(home, '.k-skills/state/receipt.json'))).isFile(), true);
+  await assert.rejects(stat(join(home, '.ks-kit')), { code: 'ENOENT' });
+  await unlink(personal);
+  const adopted = await readReceipt(context);
+  assert.equal(adopted.entries[0].source, 'ks-kit-bundled');
+});
+
+test('legacy 0.1.0 adoption succeeds beside an empty unpublished journal temporary file', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  crash(context, 'before-publication', 'reinstall');
+  await relocateToLegacyHome(home);
+  const leftover = (await readdir(home)).find((name) => name.startsWith('.k-skills-journal.') && name.endsWith('.tmp'));
+  assert.ok(leftover);
+  await writeFile(join(home, leftover), '', { mode: 0o600 });
+  const adopted = await readReceipt(context);
+  assert.equal(adopted.entries[0].source, 'ks-kit-bundled');
+  assert.equal((await stat(join(home, leftover))).size, 0);
+});
+
+test('legacy 0.1.0 adoption succeeds beside a truncated unpublished journal temporary file', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  crash(context, 'before-publication', 'reinstall');
+  await relocateToLegacyHome(home);
+  const leftover = (await readdir(home)).find((name) => name.startsWith('.k-skills-journal.') && name.endsWith('.tmp'));
+  assert.ok(leftover);
+  await writeFile(join(home, leftover), '{"schema":1', { mode: 0o600 });
+  const adopted = await readReceipt(context);
+  assert.equal(adopted.entries[0].source, 'ks-kit-bundled');
+  assert.equal(await readFile(join(home, leftover), 'utf8'), '{"schema":1');
+});
