@@ -354,7 +354,7 @@ function incompletePendingTempOwned(bytes) {
   if (bytes.length === 0) return true;
   const text = bytes.toString('utf8').trimStart();
   const prefix = '{"schema":1';
-  if (prefix.startsWith(text) || text === prefix) return true;
+  if (text === prefix) return true;
   if (!text.startsWith(prefix + ',')) return false;
   const rest = text.slice(prefix.length + 1);
   return rest === '' || '"txId"'.startsWith(rest) || rest.startsWith('"txId":');
@@ -1305,9 +1305,9 @@ async function rewriteLegacyState(home) {
   }
   if (await ownedJournalFile(paths.journal)) {
     const journal = await readCanonical(paths.journal, 64 << 20);
-    if (resume && await pathExists(paths.snapshot(journal.txId))) {
+    if (resume) {
       const pending = await readAdoptionPending(home);
-      if (pending?.journalHash &&
+      if (pending?.journalHash && await pathExists(paths.snapshot(journal.txId)) &&
         journal.snapshotHash !== digest(await readFile(paths.snapshot(journal.txId)))) {
         const accepted = new Set([pending.journalHash, pending.rewritten?.[journal.txId],
           pending.refreshed?.[journal.txId]].filter(Boolean));
