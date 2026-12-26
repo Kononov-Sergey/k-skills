@@ -3213,3 +3213,144 @@ test('verify removes a leftover installer pending marker after recovery unlinked
   assert.equal(await readReceipt(context), null);
   await assert.rejects(stat(join(home, '.ks-kit-adopt.pending')), { code: 'ENOENT' });
 });
+
+test('an unsafe 0.1.0 receipt mode does not create the current service directory', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  await relocateToLegacyHome(home);
+  const receiptPath = join(home, '.k-skills/state/receipt.json');
+  const canonical = await readFile(receiptPath);
+  await chmod(receiptPath, 0o644);
+  await assert.rejects(readReceipt(context), /Unsafe file or file exceeds limit/);
+  assert.deepEqual(await readFile(receiptPath), canonical);
+  assert.equal((await stat(receiptPath)).mode & 0o777, 0o644);
+  await assert.rejects(stat(join(home, '.ks-kit')), { code: 'ENOENT' });
+  await chmod(receiptPath, 0o600);
+  const adopted = await readReceipt(context);
+  assert.equal(adopted.entries[0].source, 'ks-kit-bundled');
+  assert.equal(await rollbackAvailable(context, adopted), true);
+});
+
+test('an unsafe 0.1.0 snapshot mode does not create the current service directory', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  await relocateToLegacyHome(home);
+  const receiptPath = join(home, '.k-skills/state/receipt.json');
+  const receipt = parseStrictJson(await readFile(receiptPath), { canonical: true });
+  const snapshotPath = join(home, '.k-skills/state/snapshot.' + receipt.txId + '.json');
+  const canonical = await readFile(snapshotPath);
+  await chmod(snapshotPath, 0o644);
+  await assert.rejects(readReceipt(context), /Unsafe file or file exceeds limit/);
+  assert.deepEqual(await readFile(snapshotPath), canonical);
+  assert.equal((await stat(snapshotPath)).mode & 0o777, 0o644);
+  assert.equal((await stat(receiptPath)).isFile(), true);
+  await assert.rejects(stat(join(home, '.ks-kit')), { code: 'ENOENT' });
+  await chmod(snapshotPath, 0o600);
+  const adopted = await readReceipt(context);
+  assert.equal(adopted.entries[0].source, 'ks-kit-bundled');
+  assert.equal(await rollbackAvailable(context, adopted), true);
+});
+
+test('an unsafe 0.1.0 journal mode does not create the current service directory', async (t) => {
+  const { context, home } = await fixture(t);
+  crash(context, 'applied-file');
+  await relocateToLegacyHome(home);
+  const journalPath = join(home, '.k-skills-journal.json');
+  const canonical = await readFile(journalPath);
+  await chmod(journalPath, 0o644);
+  await assert.rejects(readRecovery(context), /Unsafe file or file exceeds limit/);
+  assert.deepEqual(await readFile(journalPath), canonical);
+  assert.equal((await stat(journalPath)).mode & 0o777, 0o644);
+  await assert.rejects(stat(join(home, '.ks-kit')), { code: 'ENOENT' });
+  await chmod(journalPath, 0o600);
+  await withLocks(home, [], 'exclusive', async () => {
+    await recover(context, await readRecovery(context));
+  });
+  assert.equal(await hasJournal(home), false);
+  assert.equal(await readReceipt(context), null);
+});
+
+test('a non-private 0.1.0 state directory does not create the current service directory', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  await relocateToLegacyHome(home);
+  await chmod(join(home, '.k-skills/state'), 0o755);
+  await assert.rejects(readReceipt(context), /Service directory is not private/);
+  assert.equal((await stat(join(home, '.k-skills/state/receipt.json'))).isFile(), true);
+  await assert.rejects(stat(join(home, '.ks-kit')), { code: 'ENOENT' });
+  await chmod(join(home, '.k-skills/state'), 0o700);
+  const adopted = await readReceipt(context);
+  assert.equal(adopted.entries[0].source, 'ks-kit-bundled');
+  assert.equal(await rollbackAvailable(context, adopted), true);
+});
+
+test('a missing journal after an interrupted 0.1.0 update does not create the current service directory', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  crash(context, 'applied-file', 'reinstall');
+  await relocateToLegacyHome(home);
+  const journalPath = join(home, '.k-skills-journal.json');
+  const canonical = await readFile(journalPath);
+  await unlink(journalPath);
+  await assert.rejects(readReceipt(context), /Missing or damaged snapshot/);
+  assert.equal((await stat(join(home, '.k-skills/state/receipt.json'))).isFile(), true);
+  await assert.rejects(stat(join(home, '.ks-kit')), { code: 'ENOENT' });
+  await writeFile(journalPath, canonical, { mode: 0o600 });
+  await withLocks(home, [], 'exclusive', async () => {
+    await recover(context, await readRecovery(context));
+  });
+  assert.equal(await hasJournal(home), false);
+  assert.equal((await readReceipt(context)).entries[0].source, 'ks-kit-bundled');
+});
+
+test('a personal journal over an interrupted 0.1.0 update does not create the current service directory', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  crash(context, 'applied-file', 'reinstall');
+  await relocateToLegacyHome(home);
+  const journalPath = join(home, '.k-skills-journal.json');
+  const canonical = await readFile(journalPath);
+  await writeFile(journalPath, '{"note":"personal journal"}\n', { mode: 0o600 });
+  await assert.rejects(readReceipt(context), /Missing or damaged snapshot|journal|журнал/);
+  assert.equal(await readFile(journalPath, 'utf8'), '{"note":"personal journal"}\n');
+  await assert.rejects(stat(join(home, '.ks-kit')), { code: 'ENOENT' });
+  await writeFile(journalPath, canonical, { mode: 0o600 });
+  await withLocks(home, [], 'exclusive', async () => {
+    await recover(context, await readRecovery(context));
+  });
+  assert.equal(await hasJournal(home), false);
+  assert.equal((await readReceipt(context)).entries[0].source, 'ks-kit-bundled');
+});
+
+test('a missing receipt after an interrupted 0.1.0 update does not create the current service directory', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  crash(context, 'applied-file', 'reinstall');
+  await relocateToLegacyHome(home);
+  const receiptPath = join(home, '.k-skills/state/receipt.json');
+  const canonical = await readFile(receiptPath);
+  await unlink(receiptPath);
+  await assert.rejects(readRecovery(context), /Missing or damaged snapshot/);
+  assert.equal((await stat(join(home, '.k-skills-journal.json'))).isFile(), true);
+  await assert.rejects(stat(join(home, '.ks-kit')), { code: 'ENOENT' });
+  await writeFile(receiptPath, canonical, { mode: 0o600 });
+  await withLocks(home, [], 'exclusive', async () => {
+    await recover(context, await readRecovery(context));
+  });
+  assert.equal(await hasJournal(home), false);
+  assert.equal((await readReceipt(context)).entries[0].source, 'ks-kit-bundled');
+});
+
+test('a group-writable 0.1.0 service directory does not create the current service directory', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  await relocateToLegacyHome(home);
+  await chmod(join(home, '.k-skills'), 0o775);
+  await assert.rejects(readReceipt(context), /Service directory is not private/);
+  assert.equal((await stat(join(home, '.k-skills/state/receipt.json'))).isFile(), true);
+  await assert.rejects(stat(join(home, '.ks-kit')), { code: 'ENOENT' });
+  await chmod(join(home, '.k-skills'), 0o700);
+  const adopted = await readReceipt(context);
+  assert.equal(adopted.entries[0].source, 'ks-kit-bundled');
+  assert.equal(await rollbackAvailable(context, adopted), true);
+});
