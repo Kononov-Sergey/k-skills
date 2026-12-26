@@ -2898,6 +2898,37 @@ test('interrupted 0.1.0 reinstall does not rewrite a damaged receipt hash', asyn
   assert.equal(parseStrictJson(await readFile(receiptPath), { canonical: true }).snapshotHash, receipt.snapshotHash);
 });
 
+test('interrupted 0.1.0 reinstall does not rewrite a damaged journal previous hash after snapshot rewrite', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  crash(context, 'applied-file', 'reinstall');
+  await relocateToLegacyHome(home);
+  const stop = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import fs from 'node:fs/promises';
+    import { syncBuiltinESMExports } from 'node:module';
+    const rename = fs.rename;
+    fs.rename = async (from, to) => {
+      const result = await rename(from, to);
+      if (String(from).includes('/snapshot.') && String(from).endsWith('.ks-kit-adopt.tmp')) {
+        process.kill(process.pid, 'SIGKILL');
+      }
+      return result;
+    };
+    syncBuiltinESMExports();
+    const { adoptLegacyHome } = await import(${JSON.stringify(new URL('../../installer/state.mjs', import.meta.url).href)});
+    await adoptLegacyHome(process.env.HOME);
+  `], { env: context.env, encoding: 'utf8', timeout: 10000 });
+  assert.equal(stop.signal, 'SIGKILL', stop.stderr);
+  const journalPath = join(home, '.ks-kit-journal.json');
+  const journal = parseStrictJson(await readFile(journalPath), { canonical: true });
+  const original = journal.before.snapshotHash;
+  journal.before.snapshotHash = (original[0] === 'a' ? 'b' : 'a') + original.slice(1);
+  await writeFile(journalPath, encode(journal), { mode: 0o600 });
+  await assert.rejects(readRecovery(context), /Missing or damaged snapshot/);
+  assert.equal(parseStrictJson(await readFile(journalPath), { canonical: true }).before.snapshotHash,
+    journal.before.snapshotHash);
+});
+
 test('interrupted 0.1.0 reinstall does not rewrite a damaged journal hash after journal rewrite', async (t) => {
   const { context, home, prepared, plan } = await fixture(t);
   await applyPlan(context, await plan('install', null), prepared, () => {});

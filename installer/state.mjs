@@ -674,6 +674,7 @@ function ownedPendingRecord(value) {
     value.preexistingCurrent === true ||
     (typeof value.snapshotHash === 'string' && value.snapshotHash.length === 64) ||
     (typeof value.journalHash === 'string' && value.journalHash.length === 64) ||
+    (typeof value.journalBeforeHash === 'string' && value.journalBeforeHash.length === 64) ||
     (typeof value.rewrittenHash === 'string' && value.rewrittenHash.length === 64) ||
     (value.rewritten && typeof value.rewritten === 'object' && !Array.isArray(value.rewritten)) ||
     (value.refreshed && typeof value.refreshed === 'object' && !Array.isArray(value.refreshed))));
@@ -755,7 +756,7 @@ async function readPendingFile(path, home) {
     const value = parseStrictJson(file.bytes, { maxBytes: 1024, canonical: true });
     const keys = Object.keys(value ?? {});
     const allowed = new Set(['schema', 'txId', 'preexistingCurrent', 'createdKitHome', 'adopted',
-      'snapshotHash', 'journalHash', 'rewrittenHash', 'rewritten', 'refreshed']);
+      'snapshotHash', 'journalHash', 'journalBeforeHash', 'rewrittenHash', 'rewritten', 'refreshed']);
     const rewritten = value?.rewritten;
     const refreshed = value?.refreshed;
     const hashMap = (map) => map === undefined || (map !== null && typeof map === 'object' &&
@@ -770,6 +771,8 @@ async function readPendingFile(path, home) {
         (typeof value.snapshotHash === 'string' && value.snapshotHash.length === 64)) &&
       (value.journalHash === undefined ||
         (typeof value.journalHash === 'string' && value.journalHash.length === 64)) &&
+      (value.journalBeforeHash === undefined ||
+        (typeof value.journalBeforeHash === 'string' && value.journalBeforeHash.length === 64)) &&
       (value.rewrittenHash === undefined ||
         (typeof value.rewrittenHash === 'string' && value.rewrittenHash.length === 64)) &&
       hashMap(rewritten) && hashMap(refreshed)) {
@@ -961,6 +964,9 @@ async function writeAdoptionPending(home) {
     const journal = await readCanonical(journalPath, 64 << 20);
     if (typeof journal.snapshotHash === 'string' && journal.snapshotHash.length === 64) {
       pending.journalHash = journal.snapshotHash;
+    }
+    if (typeof journal.before?.snapshotHash === 'string' && journal.before.snapshotHash.length === 64) {
+      pending.journalBeforeHash = journal.before.snapshotHash;
     }
   }
   if (await pathExists(join(home, '.ks-kit'))) pending.preexistingCurrent = true;
@@ -1306,6 +1312,13 @@ async function rewriteLegacyState(home) {
         const accepted = new Set([pending.journalHash, pending.rewritten?.[journal.txId],
           pending.refreshed?.[journal.txId]].filter(Boolean));
         requireThat(accepted.has(journal.snapshotHash), 'Missing or damaged snapshot');
+      }
+      if (pending?.journalBeforeHash && journal.before &&
+        await pathExists(paths.snapshot(journal.before.txId)) &&
+        journal.before.snapshotHash !== digest(await readFile(paths.snapshot(journal.before.txId)))) {
+        const accepted = new Set([pending.journalBeforeHash, pending.rewritten?.[journal.before.txId],
+          pending.refreshed?.[journal.before.txId]].filter(Boolean));
+        requireThat(accepted.has(journal.before.snapshotHash), 'Missing or damaged snapshot');
       }
     }
     if (hasLegacyMarkers(home, journal) || changed) {
