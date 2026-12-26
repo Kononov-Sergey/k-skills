@@ -2803,3 +2803,25 @@ test('completed 0.1.0 adoption leaves a personal pending temporary file starting
   assert.equal(adopted.entries[0].source, 'ks-kit-bundled');
   assert.equal(await readFile(temp, 'utf8'), '{personal notes\n');
 });
+
+test('completed 0.1.0 adoption leaves a personal pending temporary file starting with {"schema" in place', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  await relocateToLegacyHome(home);
+  const temp = join(home, '.ks-kit-adopt.pending.ks-kit-adopt.tmp');
+  await writeFile(temp, '{"schema":"personal notes"\n', { mode: 0o600 });
+  const adopted = await readReceipt(context);
+  assert.equal(adopted.entries[0].source, 'ks-kit-bundled');
+  assert.equal(await readFile(temp, 'utf8'), '{"schema":"personal notes"\n');
+});
+
+test('adoption resumes after a crash that left a truncated installer pending temporary file', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  await relocateToLegacyHome(home);
+  const temp = join(home, '.ks-kit-adopt.pending.ks-kit-adopt.tmp');
+  await writeFile(temp, '{"schema":1,"txId":"', { mode: 0o600 });
+  const adopted = await readReceipt(context);
+  assert.equal(adopted.entries[0].source, 'ks-kit-bundled');
+  await assert.rejects(stat(temp), { code: 'ENOENT' });
+});

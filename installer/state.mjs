@@ -363,7 +363,7 @@ async function adoptTempOwned(path) {
   if (path.endsWith('/.ks-kit-adopt.pending.ks-kit-adopt.tmp') ||
     path.endsWith('/ks-kit-adopt.pending.ks-kit-adopt.tmp')) {
     const bytes = await readFile(path);
-    return bytes.length === 0 || bytes.toString('utf8').trimStart().startsWith('{"schema"');
+    return bytes.length === 0 || bytes.toString('utf8').trimStart().startsWith('{"schema":1');
   }
   const home = homeFromAdoptPath(path);
   const snapshotTemp = /\/snapshot\.([a-f0-9-]{36})\.json\.ks-kit-adopt\.tmp$/.exec(path);
