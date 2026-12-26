@@ -411,6 +411,29 @@ const legacyUuid = '[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}
 const legacyHashedTemp = new RegExp(`^\\.k-skills-journal\\.(${legacyUuid})\\.([a-f0-9]{20})\\.tmp$`);
 const legacyPublicationTemp = new RegExp(`^\\.k-skills-journal\\.(${legacyUuid})\\.tmp$`);
 
+const installerTempName = new RegExp(`^\\.(?:k-skills|ks-kit)-journal\\.(${legacyUuid})(?:\\.([a-f0-9]{20}))?\\.tmp$`);
+
+async function leftoverInstallerTemp(home, dir, name) {
+  const match = installerTempName.exec(name);
+  if (!match) return false;
+  let value;
+  try {
+    value = parseStrictJson(await readFile(join(dir, name)), { canonical: true, maxBytes: 128 << 20 });
+  } catch (error) {
+    if (error.code !== 'ENOENT' && !(error instanceof Conflict)) throw error;
+    return false;
+  }
+  if (!match[2] || installerJournalShape(value)) {
+    return installerJournalShape(value) && value.txId === match[1] && journalBelongsToHome(home, value);
+  }
+  if (installerReceiptShape(value)) {
+    return value.txId === match[1] && receiptBelongsToHome(home, value);
+  }
+  return value?.schema === 1 && value.txId === match[1] && Array.isArray(value.operations) &&
+    Array.isArray(value.after) && value.blobs !== null && typeof value.blobs === 'object' &&
+    !Array.isArray(value.blobs) && snapshotBelongsToHome(home, value);
+}
+
 async function ownedLegacyTemp(home, dir, name) {
   const hashed = legacyHashedTemp.exec(name);
   if (hashed) {
@@ -442,9 +465,14 @@ async function ownedLegacyTemp(home, dir, name) {
   const journalPath = await ownedJournalFile(statePaths(home).journal) ? statePaths(home).journal :
     await ownedJournalFile(join(home, '.k-skills-journal.json')) ? join(home, '.k-skills-journal.json') : null;
   if (!journalPath) return false;
-  const journal = await lstat(journalPath);
-  const twin = await lstat(join(dir, name));
-  return journal.ino === twin.ino && journal.dev === twin.dev;
+  try {
+    const journal = await lstat(journalPath);
+    const twin = await lstat(join(dir, name));
+    return journal.ino === twin.ino && journal.dev === twin.dev;
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    return false;
+  }
 }
 
 async function renameLegacyTemps(home, dir) {
@@ -1141,10 +1169,42 @@ async function refuseDamagedLegacyRecords(home) {
     (await stateHasOwnedSnapshots(legacyState) || await stateHasOwnedSnapshots(currentState))) {
     requireThat(false, 'Missing or damaged snapshot');
   }
+  if (!ownedJournal) {
+    const reservedJournal = await pathExists(join(home, '.k-skills-journal.json')) ||
+      await pathExists(statePaths(home).journal);
+    const receiptTx = await ownedCompletedReceipt(legacyState) ?
+      (await readCanonical(join(legacyState, 'receipt.json'), 16 << 20)).txId :
+      await ownedCompletedReceipt(currentState) ?
+        (await readCanonical(join(currentState, 'receipt.json'), 16 << 20)).txId : null;
+    let leftoverTemp = false;
+    for (const dir of [home, legacyState, currentState]) {
+      if (!(await pathExists(dir))) continue;
+      for (const name of await readdir(dir)) {
+        const match = installerTempName.exec(name);
+        if (!match) continue;
+        if (reservedJournal) leftoverTemp = true;
+        else if (await leftoverInstallerTemp(home, dir, name)) {
+          if (match[2] ? match[1] !== receiptTx :
+            (await readCanonical(join(dir, name), 64 << 20)).before?.txId === receiptTx) {
+            leftoverTemp = true;
+          }
+        }
+      }
+    }
+    if (leftoverTemp && (receiptTx || await stateHasOwnedSnapshots(legacyState) ||
+      await stateHasOwnedSnapshots(currentState))) {
+      requireThat(false, 'Missing or damaged snapshot');
+    }
+  }
   if (ownedJournal) {
     const journalPath = await ownedJournalFile(join(home, '.k-skills-journal.json')) ?
       join(home, '.k-skills-journal.json') : statePaths(home).journal;
     const journal = await readCanonical(journalPath, 64 << 20);
+    const nestedOk = (journal.before === null || installerReceiptShape(journal.before)) &&
+      installerReceiptShape(journal.after) && journal.after.txId === journal.txId &&
+      journal.after.snapshotHash === journal.snapshotHash &&
+      journal.previousSnapshot === (journal.before?.txId ?? null);
+    requireThat(nestedOk, 'Missing or damaged snapshot');
     if (journal.before) {
       let matched = false;
       for (const state of [legacyState, currentState]) {
@@ -1191,6 +1251,60 @@ async function refuseUnsafeInstallerRecord(path, maxBytes, shaped, options) {
   }
   if (!shaped(value)) return;
   requireThat(!(await installerFileUnsafe(path, options)), 'Unsafe file or file exceeds limit: ' + path);
+}
+
+async function refuseUnsafeInstallerJournal(path) {
+  if (!(await ownedJournalFile(path))) return;
+  const journal = await readCanonical(path, 64 << 20);
+  const stat = await lstat(path);
+  let linksOk = stat.nlink === 1;
+  if (stat.nlink === 2) {
+    const prefix = path.endsWith('.k-skills-journal.json') ? '.k-skills-journal.' : '.ks-kit-journal.';
+    try {
+      const twin = await lstat(join(dirname(path), prefix + journal.txId + '.tmp'));
+      linksOk = twin.isFile() && twin.nlink === 2 && twin.dev === stat.dev && twin.ino === stat.ino;
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+  }
+  requireThat(stat.isFile() && linksOk && stat.uid === process.getuid() && (stat.mode & 0o7777) === 0o600,
+    'Unsafe file or file exceeds limit: ' + path);
+}
+
+async function ownedInstallerTemp(home, dir, name) {
+  if (await ownedLegacyTemp(home, dir, name)) return true;
+  const publication = new RegExp(`^\\.ks-kit-journal\\.(${legacyUuid})\\.tmp$`).exec(name);
+  if (publication) {
+    if (!(await ownedJournalFile(statePaths(home).journal))) return false;
+    try {
+      const journal = await lstat(statePaths(home).journal);
+      const twin = await lstat(join(dir, name));
+      return journal.ino === twin.ino && journal.dev === twin.dev;
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      return false;
+    }
+  }
+  const legacyName = name.replace('.ks-kit-journal.', '.k-skills-journal.');
+  return legacyName !== name && await ownedLegacyTemp(home, dir, legacyName);
+}
+
+async function refuseUnsafeLegacyTemps(home) {
+  for (const dir of [home, join(home, '.k-skills/state'), statePaths(home).state]) {
+    if (!(await pathExists(dir))) continue;
+    for (const name of await readdir(dir)) {
+      if (!(await ownedInstallerTemp(home, dir, name))) continue;
+      const path = join(dir, name);
+      const publication = legacyPublicationTemp.exec(name) ||
+        new RegExp(`^\\.ks-kit-journal\\.${legacyUuid}\\.tmp$`).exec(name);
+      const stat = await lstat(path);
+      const linksOk = publication ? stat.nlink === 1 || stat.nlink === 2 : stat.nlink === 1;
+      // Recovery already accepts a stricter pre-fchmod mode left by a restrictive umask.
+      requireThat(stat.isFile() && linksOk && stat.uid === process.getuid() &&
+        ((stat.mode & 0o7777) & ~0o700) === 0,
+        'Unsafe file or file exceeds limit: ' + path);
+    }
+  }
 }
 
 async function refuseUnsafeInstallerReceipt(path) {
@@ -1643,11 +1757,10 @@ export async function adoptLegacyHome(home, selectedRoots = []) {
   await refuseNoncanonicalInstallerRecord(statePaths(home).journal, 64 << 20, installerJournalShape);
   await refuseUnsafeInstallerReceipt(join(home, '.k-skills/state/receipt.json'));
   await refuseUnsafeInstallerReceipt(statePaths(home).receipt);
-  await refuseUnsafeInstallerRecord(join(home, '.k-skills-journal.json'), 64 << 20,
-    (value) => installerJournalShape(value) && journalBelongsToHome(home, value), { journal: true });
-  await refuseUnsafeInstallerRecord(statePaths(home).journal, 64 << 20,
-    (value) => installerJournalShape(value) && journalBelongsToHome(home, value), { journal: true });
+  await refuseUnsafeInstallerJournal(join(home, '.k-skills-journal.json'));
+  await refuseUnsafeInstallerJournal(statePaths(home).journal);
   await refuseUnsafeLegacySnapshots(home);
+  await refuseUnsafeLegacyTemps(home);
   await refuseUnsafeLegacyServiceDirs(home);
   await refuseDamagedLegacyRecords(home);
   const currentReceipt = statePaths(home).receipt;

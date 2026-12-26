@@ -443,6 +443,10 @@ export async function recover(context, recovery) {
     }
   }
   await closeJournal(home, journal);
+  // Restoring a deleted journal can leave a publication temp that is no longer a hardlink twin.
+  const publicationMode = (mode) => (mode & ~0o700) === 0;
+  await removeOwnFile(join(home, '.ks-kit-journal.' + journal.txId + '.tmp'), home, publicationMode);
+  await removeOwnFile(join(home, '.k-skills-journal.' + journal.txId + '.tmp'), home, publicationMode);
   await finishAdoption(home, journal.txId);
 }
 
