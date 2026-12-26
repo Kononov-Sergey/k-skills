@@ -1098,6 +1098,42 @@ async function refuseNoncanonicalInstallerRecord(path, maxBytes, shaped) {
   requireThat(!shaped(value), 'Noncanonical JSON');
 }
 
+function installerJournalLike(value) {
+  return value?.schema === 1 && ['prepare', 'apply'].includes(value.phase) &&
+    Array.isArray(value.operations) && typeof value.snapshotHash === 'string';
+}
+
+async function stateHasOwnedSnapshots(dir) {
+  if (!(await pathExists(dir))) return false;
+  for (const name of await readdir(dir)) {
+    if (await ownedSnapshotName(dir, name)) return true;
+  }
+  return false;
+}
+
+async function refuseDamagedLegacyRecords(home) {
+  for (const state of [join(home, '.k-skills/state'), statePaths(home).state]) {
+    const receiptPath = join(state, 'receipt.json');
+    if (await pathExists(receiptPath) && await stateHasOwnedSnapshots(state) &&
+      !(await ownedCompletedReceipt(state))) {
+      requireThat(false, 'Missing or damaged snapshot');
+    }
+  }
+  for (const journalPath of [join(home, '.k-skills-journal.json'), statePaths(home).journal]) {
+    if (!(await pathExists(journalPath)) || await ownedJournalFile(journalPath)) continue;
+    let value;
+    try {
+      value = parseStrictJson(await readFile(journalPath), { canonical: false, maxBytes: 64 << 20 });
+    } catch (error) {
+      if (error.code !== 'ENOENT' && !(error instanceof Conflict)) throw error;
+      continue;
+    }
+    if (installerJournalLike(value) && journalBelongsToHome(home, value)) {
+      requireThat(false, 'Missing or damaged snapshot');
+    }
+  }
+}
+
 async function ownedReceiptFile(path) {
   if (!(await installerReceiptFile(path))) return false;
   return receiptBelongsToHome(homeFromStatePath(path), await readCanonical(path, 16 << 20));
@@ -1511,6 +1547,7 @@ export async function adoptLegacyHome(home, selectedRoots = []) {
   await refuseNoncanonicalInstallerRecord(statePaths(home).receipt, 16 << 20, installerReceiptShape);
   await refuseNoncanonicalInstallerRecord(join(home, '.k-skills-journal.json'), 64 << 20, installerJournalShape);
   await refuseNoncanonicalInstallerRecord(statePaths(home).journal, 64 << 20, installerJournalShape);
+  await refuseDamagedLegacyRecords(home);
   const currentReceipt = statePaths(home).receipt;
   if (await pathExists(currentReceipt) &&
     !hasLegacyMarkers(home, await readCanonical(currentReceipt, 16 << 20)) &&
