@@ -3108,6 +3108,39 @@ test('an empty 0.1.0 receipt file does not create the current service directory'
   assert.equal(adopted.entries[0].source, 'ks-kit-bundled');
 });
 
+test('a missing 0.1.0 receipt does not create the current service directory', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  await relocateToLegacyHome(home);
+  const receiptPath = join(home, '.k-skills/state/receipt.json');
+  const canonical = await readFile(receiptPath);
+  await unlink(receiptPath);
+  await assert.rejects(readReceipt(context), /Missing or damaged snapshot/);
+  await assert.rejects(stat(join(home, '.ks-kit')), { code: 'ENOENT' });
+  await writeFile(receiptPath, canonical, { mode: 0o600 });
+  const adopted = await readReceipt(context);
+  assert.equal(adopted.entries[0].source, 'ks-kit-bundled');
+  assert.equal(await rollbackAvailable(context, adopted), true);
+});
+
+test('a personal journal over an unfinished 0.1.0 install does not create the current service directory', async (t) => {
+  const { context, home } = await fixture(t);
+  crash(context, 'applied-file');
+  await relocateToLegacyHome(home);
+  const journalPath = join(home, '.k-skills-journal.json');
+  const canonical = await readFile(journalPath);
+  await writeFile(journalPath, '{"note":"personal journal"}\n', { mode: 0o600 });
+  await assert.rejects(readRecovery(context), /Missing or damaged snapshot|journal|журнал/);
+  assert.equal(await readFile(journalPath, 'utf8'), '{"note":"personal journal"}\n');
+  await assert.rejects(stat(join(home, '.ks-kit')), { code: 'ENOENT' });
+  await writeFile(journalPath, canonical, { mode: 0o600 });
+  await withLocks(home, [], 'exclusive', async () => {
+    await recover(context, await readRecovery(context));
+  });
+  assert.equal(await hasJournal(home), false);
+  assert.equal(await readReceipt(context), null);
+});
+
 test('an invalid 0.1.0 journal does not create the current service directory', async (t) => {
   const { context, home } = await fixture(t);
   crash(context, 'applied-file');

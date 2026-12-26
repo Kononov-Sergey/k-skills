@@ -1132,6 +1132,15 @@ async function refuseDamagedLegacyRecords(home) {
       requireThat(false, 'Missing or damaged snapshot');
     }
   }
+  const legacyState = join(home, '.k-skills/state');
+  const currentState = statePaths(home).state;
+  const ownedJournal = await ownedJournalFile(join(home, '.k-skills-journal.json')) ||
+    await ownedJournalFile(statePaths(home).journal);
+  if (!ownedJournal && !(await pathExists(join(legacyState, 'receipt.json'))) &&
+    !(await pathExists(statePaths(home).receipt)) &&
+    (await stateHasOwnedSnapshots(legacyState) || await stateHasOwnedSnapshots(currentState))) {
+    requireThat(false, 'Missing or damaged snapshot');
+  }
 }
 
 async function ownedReceiptFile(path) {
