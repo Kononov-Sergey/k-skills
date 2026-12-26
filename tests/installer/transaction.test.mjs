@@ -3469,6 +3469,41 @@ test('a missing journal after an empty 0.1.0 snapshot temporary file does not cr
   assert.equal((await readReceipt(context)).entries[0].source, 'ks-kit-bundled');
 });
 
+test('a missing journal after a truncated 0.1.0 snapshot temporary file does not create the current service directory', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  crash(context, 'temporary-opened', 'reinstall');
+  await relocateToLegacyHome(home);
+  const state = join(home, '.k-skills/state');
+  const temp = (await readdir(state)).find((name) => name.endsWith('.tmp'));
+  assert.ok(temp);
+  await writeFile(join(state, temp), '{"schema":1', { mode: 0o600 });
+  const journalPath = join(home, '.k-skills-journal.json');
+  const canonical = await readFile(journalPath);
+  await unlink(journalPath);
+  await assert.rejects(readReceipt(context), /Missing or damaged snapshot/);
+  assert.equal((await stat(join(state, 'receipt.json'))).isFile(), true);
+  assert.equal(await readFile(join(state, temp), 'utf8'), '{"schema":1');
+  await assert.rejects(stat(join(home, '.ks-kit')), { code: 'ENOENT' });
+  await writeFile(journalPath, canonical, { mode: 0o600 });
+  await withLocks(home, [], 'exclusive', async () => {
+    await recover(context, await readRecovery(context));
+  });
+  assert.equal(await hasJournal(home), false);
+  assert.equal((await readReceipt(context)).entries[0].source, 'ks-kit-bundled');
+});
+
+test('adoption leaves an empty foreign hashed temporary file in place', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  await relocateToLegacyHome(home);
+  const hashed = join(home, '.k-skills/state/.k-skills-journal.12345678-1234-1234-1234-123456789abc.aaaaaaaaaaaaaaaaaaaa.tmp');
+  await writeFile(hashed, '', { mode: 0o600 });
+  const receipt = await readReceipt(context);
+  assert.equal(receipt.entries[0].source, 'ks-kit-bundled');
+  assert.equal((await stat(hashed)).size, 0);
+});
+
 test('an unsafe 0.1.0 skill temporary file does not create the current service directory', async (t) => {
   const { context, home, prepared, plan, script } = await fixture(t);
   await applyPlan(context, await plan('install', null), prepared, () => {});

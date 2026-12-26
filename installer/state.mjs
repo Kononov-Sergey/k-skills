@@ -413,6 +413,26 @@ const legacyPublicationTemp = new RegExp(`^\\.k-skills-journal\\.(${legacyUuid})
 
 const installerTempName = new RegExp(`^\\.(?:k-skills|ks-kit)-journal\\.(${legacyUuid})(?:\\.([a-f0-9]{20}))?\\.tmp$`);
 
+async function hashedTempMatchesHome(home, txId, hash) {
+  const paths = statePaths(home);
+  const candidates = [paths.journal, paths.receipt, paths.snapshot(txId),
+    join(home, '.k-skills-journal.json'), join(home, '.k-skills/state/receipt.json'),
+    join(home, '.k-skills/state/snapshot.' + txId + '.json')];
+  for (const state of [join(home, '.k-skills/state'), paths.state]) {
+    if (!(await ownedCompletedReceipt(state))) continue;
+    const receipt = await readCanonical(join(state, 'receipt.json'), 16 << 20);
+    for (const entry of receipt.entries ?? []) {
+      for (const file of entry.files ?? []) {
+        if (typeof entry.root === 'string' && typeof file.relativePath === 'string') {
+          candidates.push(join(entry.root, file.relativePath));
+        }
+      }
+    }
+  }
+  return candidates.some((path) => digest(path).slice(0, 20) === hash ||
+    digest(legacyServicePath(home, path)).slice(0, 20) === hash);
+}
+
 async function leftoverInstallerTemp(home, dir, name) {
   const match = installerTempName.exec(name);
   if (!match) return false;
@@ -421,12 +441,15 @@ async function leftoverInstallerTemp(home, dir, name) {
     value = parseStrictJson(await readFile(join(dir, name)), { canonical: true, maxBytes: 128 << 20 });
   } catch (error) {
     if (error.code !== 'ENOENT' && !(error instanceof Conflict)) throw error;
+    let bytes;
     try {
-      return (await readFile(join(dir, name))).length === 0;
+      bytes = await readFile(join(dir, name));
     } catch (readError) {
       if (readError.code === 'ENOENT') return false;
       throw readError;
     }
+    if (!incompletePendingTempOwned(bytes)) return false;
+    return !match[2] || await hashedTempMatchesHome(home, match[1], match[2]);
   }
   if (!match[2] || installerJournalShape(value)) {
     return installerJournalShape(value) && value.txId === match[1] && journalBelongsToHome(home, value);
