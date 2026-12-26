@@ -2804,6 +2804,32 @@ test('completed 0.1.0 adoption leaves a personal pending temporary file starting
   assert.equal(await readFile(temp, 'utf8'), '{personal notes\n');
 });
 
+test('completed 0.1.0 adoption leaves personal pending temporary files with numeric schema values', async (t) => {
+  for (const contents of ['{"schema":10,"notes":"draft\n', '{"schema":1,"notes":"draft\n']) {
+    const { context, home, prepared, plan } = await fixture(t);
+    await applyPlan(context, await plan('install', null), prepared, () => {});
+    await relocateToLegacyHome(home);
+    const temp = join(home, '.ks-kit-adopt.pending.ks-kit-adopt.tmp');
+    await writeFile(temp, contents, { mode: 0o600 });
+    const adopted = await readReceipt(context);
+    assert.equal(adopted.entries[0].source, 'ks-kit-bundled');
+    assert.equal(await readFile(temp, 'utf8'), contents);
+  }
+});
+
+test('legacy 0.1.0 adoption leaves a personal state pending temporary file with a numeric schema', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  await relocateToLegacyHome(home);
+  const contents = '{"schema":1,"notes":"draft\n';
+  const temp = join(home, '.k-skills/state/ks-kit-adopt.pending.ks-kit-adopt.tmp');
+  await writeFile(temp, contents, { mode: 0o600 });
+  const adopted = await readReceipt(context);
+  assert.equal(adopted.entries[0].source, 'ks-kit-bundled');
+  assert.equal(await readFile(temp, 'utf8'), contents);
+  await assert.rejects(stat(join(home, '.ks-kit/state/ks-kit-adopt.pending.ks-kit-adopt.tmp')), { code: 'ENOENT' });
+});
+
 test('completed 0.1.0 adoption leaves a personal pending temporary file starting with {"schema" in place', async (t) => {
   const { context, home, prepared, plan } = await fixture(t);
   await applyPlan(context, await plan('install', null), prepared, () => {});
@@ -2824,4 +2850,144 @@ test('adoption resumes after a crash that left a truncated installer pending tem
   const adopted = await readReceipt(context);
   assert.equal(adopted.entries[0].source, 'ks-kit-bundled');
   await assert.rejects(stat(temp), { code: 'ENOENT' });
+});
+
+test('committed 0.1.0 reinstall recovery resumes after refreshing the previous snapshot hash', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  crash(context, 'receipt', 'reinstall');
+  await relocateToLegacyHome(home);
+  const journal = parseStrictJson(await readFile(join(home, '.k-skills-journal.json')), { canonical: true });
+  const stop = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import fs from 'node:fs/promises';
+    import { syncBuiltinESMExports } from 'node:module';
+    let activeWrites = 0;
+    const rename = fs.rename;
+    fs.rename = async (from, to) => {
+      const result = await rename(from, to);
+      if (String(from).includes('/snapshot.') && String(from).endsWith('.ks-kit-adopt.tmp') &&
+        String(to).endsWith('/snapshot.' + process.env.ACTIVE_TX + '.json')) {
+        activeWrites += 1;
+        if (activeWrites >= 2) process.kill(process.pid, 'SIGKILL');
+      }
+      return result;
+    };
+    syncBuiltinESMExports();
+    const { adoptLegacyHome } = await import(${JSON.stringify(new URL('../../installer/state.mjs', import.meta.url).href)});
+    await adoptLegacyHome(process.env.HOME);
+  `], { env: { ...context.env, ACTIVE_TX: journal.txId }, encoding: 'utf8', timeout: 10000 });
+  assert.equal(stop.signal, 'SIGKILL', stop.stderr);
+  const recovery = await readRecovery(context);
+  assert.ok(recovery);
+  await recover(context, recovery);
+  assert.equal(await hasJournal(home), false);
+  assert.equal((await readReceipt(context)).entries[0].source, 'ks-kit-bundled');
+});
+
+test('interrupted 0.1.0 reinstall does not rewrite a damaged receipt hash', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  crash(context, 'applied-file', 'reinstall');
+  await relocateToLegacyHome(home);
+  const receiptPath = join(home, '.k-skills/state/receipt.json');
+  const receipt = parseStrictJson(await readFile(receiptPath), { canonical: true });
+  const original = receipt.snapshotHash;
+  receipt.snapshotHash = (original[0] === 'a' ? 'b' : 'a') + original.slice(1);
+  await writeFile(receiptPath, encode(receipt), { mode: 0o600 });
+  await assert.rejects(readRecovery(context), /Missing or damaged snapshot|Unrecognized receipt/);
+  assert.equal(parseStrictJson(await readFile(receiptPath), { canonical: true }).snapshotHash, receipt.snapshotHash);
+});
+
+test('interrupted 0.1.0 reinstall does not rewrite a damaged journal hash after journal rewrite', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  crash(context, 'applied-file', 'reinstall');
+  await relocateToLegacyHome(home);
+  await writeFile(join(home, '.ks-kit-adopt.pending'), 'personal\n', { mode: 0o600 });
+  const stop = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import fs from 'node:fs/promises';
+    import { syncBuiltinESMExports } from 'node:module';
+    const rename = fs.rename;
+    fs.rename = async (from, to) => {
+      const result = await rename(from, to);
+      if (String(to).endsWith('.ks-kit-journal.json') && String(from).endsWith('.ks-kit-adopt.tmp')) {
+        process.kill(process.pid, 'SIGKILL');
+      }
+      return result;
+    };
+    syncBuiltinESMExports();
+    const { adoptLegacyHome } = await import(${JSON.stringify(new URL('../../installer/state.mjs', import.meta.url).href)});
+    await adoptLegacyHome(process.env.HOME);
+  `], { env: context.env, encoding: 'utf8', timeout: 10000 });
+  assert.equal(stop.signal, 'SIGKILL', stop.stderr);
+  const journalPath = join(home, '.ks-kit-journal.json');
+  const journal = parseStrictJson(await readFile(journalPath), { canonical: true });
+  const original = journal.snapshotHash;
+  journal.snapshotHash = (original[0] === 'a' ? 'b' : 'a') + original.slice(1);
+  if (journal.after) journal.after.snapshotHash = journal.snapshotHash;
+  await writeFile(journalPath, encode(journal), { mode: 0o600 });
+  await assert.rejects(readRecovery(context), /Missing or damaged snapshot/);
+  assert.equal(parseStrictJson(await readFile(journalPath), { canonical: true }).snapshotHash, journal.snapshotHash);
+});
+
+test('completed 0.1.0 adoption leaves a schema and transaction marker in legacy state', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  await relocateToLegacyHome(home);
+  const receipt = parseStrictJson(await readFile(join(home, '.k-skills/state/receipt.json')), { canonical: true });
+  const marker = encode({ schema: 1, txId: receipt.txId });
+  const pending = join(home, '.k-skills/state/ks-kit-adopt.pending');
+  await writeFile(pending, marker, { mode: 0o600 });
+  const adopted = await readReceipt(context);
+  assert.equal(adopted.entries[0].source, 'ks-kit-bundled');
+  assert.equal(await readFile(pending, 'utf8'), marker.toString());
+  await assert.rejects(stat(join(home, '.ks-kit/state/ks-kit-adopt.pending')), { code: 'ENOENT' });
+});
+
+test('legacy 0.1.0 adoption honors a restrictive umask', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  await relocateToLegacyHome(home);
+  const previous = process.umask(0o777);
+  try {
+    const adopted = await readReceipt(context);
+    assert.equal(adopted.entries[0].source, 'ks-kit-bundled');
+  } finally {
+    process.umask(previous);
+  }
+  assert.equal((await stat(join(home, '.ks-kit'))).mode & 0o7777, 0o700);
+  assert.equal((await stat(statePaths(home).state)).mode & 0o7777, 0o700);
+});
+
+test('verify removes a leftover installer pending marker after recovery unlinked the journal', async (t) => {
+  const { context, home } = await fixture(t);
+  crash(context, 'applied-file');
+  await relocateToLegacyHome(home);
+  const stop = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import fs from 'node:fs/promises';
+    import { syncBuiltinESMExports } from 'node:module';
+    const unlink = fs.unlink;
+    fs.unlink = async (path) => {
+      const result = await unlink(path);
+      if (String(path).endsWith('.ks-kit-journal.json') || String(path).endsWith('.k-skills-journal.json')) {
+        process.kill(process.pid, 'SIGKILL');
+      }
+      return result;
+    };
+    syncBuiltinESMExports();
+    const { discoverClients } = await import(${JSON.stringify(new URL('../../installer/plan.mjs', import.meta.url).href)});
+    const { loadRelease } = await import(${JSON.stringify(new URL('../../installer/release.mjs', import.meta.url).href)});
+    const { withLocks } = await import(${JSON.stringify(new URL('../../installer/state.mjs', import.meta.url).href)});
+    const { readRecovery, recover } = await import(${JSON.stringify(new URL('../../installer/transaction.mjs', import.meta.url).href)});
+    const home = process.env.HOME;
+    const clients = await discoverClients(process.env, []);
+    const release = await loadRelease();
+    const context = { home, clients, release, env: process.env, lockRoots: [] };
+    await withLocks(home, [], 'exclusive', async () => {
+      await recover(context, await readRecovery(context));
+    });
+  `], { env: context.env, encoding: 'utf8', timeout: 15000 });
+  assert.equal(stop.signal, 'SIGKILL', stop.stderr);
+  assert.equal(await readReceipt(context), null);
+  await assert.rejects(stat(join(home, '.ks-kit-adopt.pending')), { code: 'ENOENT' });
 });

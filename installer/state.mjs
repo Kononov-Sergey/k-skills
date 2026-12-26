@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, mkdir, open, readdir, readFile, rename, rmdir, unlink } from 'node:fs/promises';
+import { chmod, lstat, mkdir, open, readdir, readFile, rename, rmdir, unlink } from 'node:fs/promises';
 import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 
 export const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -350,6 +350,16 @@ async function incompleteAdoptTemp(path) {
   }
 }
 
+function incompletePendingTempOwned(bytes) {
+  if (bytes.length === 0) return true;
+  const text = bytes.toString('utf8').trimStart();
+  const prefix = '{"schema":1';
+  if (prefix.startsWith(text) || text === prefix) return true;
+  if (!text.startsWith(prefix + ',')) return false;
+  const rest = text.slice(prefix.length + 1);
+  return rest === '' || '"txId"'.startsWith(rest) || rest.startsWith('"txId":');
+}
+
 async function adoptTempOwned(path) {
   try {
     const value = parseStrictJson(await readFile(path), { canonical: true, maxBytes: 128 << 20 });
@@ -362,8 +372,7 @@ async function adoptTempOwned(path) {
   if (!(await incompleteAdoptTemp(path))) return false;
   if (path.endsWith('/.ks-kit-adopt.pending.ks-kit-adopt.tmp') ||
     path.endsWith('/ks-kit-adopt.pending.ks-kit-adopt.tmp')) {
-    const bytes = await readFile(path);
-    return bytes.length === 0 || bytes.toString('utf8').trimStart().startsWith('{"schema":1');
+    return incompletePendingTempOwned(await readFile(path));
   }
   const home = homeFromAdoptPath(path);
   const snapshotTemp = /\/snapshot\.([a-f0-9-]{36})\.json\.ks-kit-adopt\.tmp$/.exec(path);
@@ -586,6 +595,10 @@ async function assertLegacySnapshotHashes(home) {
       requireThat(await ownedSnapshotFile(snapshotPath, 'snapshot.' + receipt.txId + '.json'),
         'Missing or damaged snapshot');
       remember(receipt.txId, receipt.snapshotHash, true);
+      if (hasLegacyMarkers(home, await readCanonical(snapshotPath, 128 << 20))) {
+        requireThat(receipt.snapshotHash === digest(await readFile(snapshotPath)),
+          'Missing or damaged snapshot');
+      }
     } else {
       requireThat(((await lstat(receiptPath)).mode & 0o777) !== 0o600, 'Missing or damaged snapshot');
     }
@@ -597,6 +610,20 @@ async function assertLegacySnapshotHashes(home) {
     const legacy = hasLegacyMarkers(home, journal);
     remember(journal.txId, journal.snapshotHash, legacy);
     if (journal.before) remember(journal.before.txId, journal.before.snapshotHash, legacy);
+    const currentSnapshot = join(state, 'snapshot.' + journal.txId + '.json');
+    if (await pathExists(currentSnapshot) &&
+      hasLegacyMarkers(home, await readCanonical(currentSnapshot, 128 << 20))) {
+      requireThat(journal.snapshotHash === digest(await readFile(currentSnapshot)),
+        'Missing or damaged snapshot');
+    }
+    if (journal.before) {
+      const previousSnapshot = join(state, 'snapshot.' + journal.before.txId + '.json');
+      if (await pathExists(previousSnapshot) &&
+        hasLegacyMarkers(home, await readCanonical(previousSnapshot, 128 << 20))) {
+        requireThat(journal.before.snapshotHash === digest(await readFile(previousSnapshot)),
+          'Missing or damaged snapshot');
+      }
+    }
   }
   for (const txId of await referencedSnapshotIds(home, state)) {
     const snapshotPath = join(state, 'snapshot.' + txId + '.json');
@@ -646,6 +673,7 @@ function ownedPendingRecord(value) {
   return Boolean(value && (value.adopted === true || value.createdKitHome === true ||
     value.preexistingCurrent === true ||
     (typeof value.snapshotHash === 'string' && value.snapshotHash.length === 64) ||
+    (typeof value.journalHash === 'string' && value.journalHash.length === 64) ||
     (typeof value.rewrittenHash === 'string' && value.rewrittenHash.length === 64) ||
     (value.rewritten && typeof value.rewritten === 'object' && !Array.isArray(value.rewritten)) ||
     (value.refreshed && typeof value.refreshed === 'object' && !Array.isArray(value.refreshed))));
@@ -727,7 +755,7 @@ async function readPendingFile(path, home) {
     const value = parseStrictJson(file.bytes, { maxBytes: 1024, canonical: true });
     const keys = Object.keys(value ?? {});
     const allowed = new Set(['schema', 'txId', 'preexistingCurrent', 'createdKitHome', 'adopted',
-      'snapshotHash', 'rewrittenHash', 'rewritten', 'refreshed']);
+      'snapshotHash', 'journalHash', 'rewrittenHash', 'rewritten', 'refreshed']);
     const rewritten = value?.rewritten;
     const refreshed = value?.refreshed;
     const hashMap = (map) => map === undefined || (map !== null && typeof map === 'object' &&
@@ -740,6 +768,8 @@ async function readPendingFile(path, home) {
       (value.adopted === undefined || typeof value.adopted === 'boolean') &&
       (value.snapshotHash === undefined ||
         (typeof value.snapshotHash === 'string' && value.snapshotHash.length === 64)) &&
+      (value.journalHash === undefined ||
+        (typeof value.journalHash === 'string' && value.journalHash.length === 64)) &&
       (value.rewrittenHash === undefined ||
         (typeof value.rewrittenHash === 'string' && value.rewrittenHash.length === 64)) &&
       hashMap(rewritten) && hashMap(refreshed)) {
@@ -925,6 +955,14 @@ async function writeAdoptionPending(home) {
   const pending = { schema: 1, txId, adopted: true };
   const snapshotHash = await currentAdoptionSnapshotHash(home, txId);
   if (snapshotHash) pending.snapshotHash = snapshotHash;
+  const journalPath = await ownedJournalFile(statePaths(home).journal) ? statePaths(home).journal :
+    await ownedJournalFile(join(home, '.k-skills-journal.json')) ? join(home, '.k-skills-journal.json') : null;
+  if (journalPath) {
+    const journal = await readCanonical(journalPath, 64 << 20);
+    if (typeof journal.snapshotHash === 'string' && journal.snapshotHash.length === 64) {
+      pending.journalHash = journal.snapshotHash;
+    }
+  }
   if (await pathExists(join(home, '.ks-kit'))) pending.preexistingCurrent = true;
   if (await installerCreatedKitHome(home)) pending.createdKitHome = true;
   for (const path of adoptionPendingPaths(home)) {
@@ -1139,7 +1177,8 @@ async function ownedLegacyTemps(home) {
 async function ownedStateName(home, dir, name) {
   if (name === 'ks-kit-adopt.pending') {
     const pending = await readPendingFile(join(dir, name), home);
-    return Boolean(pending && (await currentAdoptionTxIds(home)).has(pending.txId));
+    return Boolean(pending && ownedPendingRecord(pending) &&
+      (await currentAdoptionTxIds(home)).has(pending.txId));
   }
   if (name === 'ks-kit-adopt.pending.ks-kit-adopt.tmp') {
     try {
@@ -1242,7 +1281,9 @@ async function rewriteLegacyState(home) {
       const pending = await readAdoptionPending(home);
       if (pending?.snapshotHash && await pathExists(snapshotPath) &&
         receipt.snapshotHash !== digest(await readFile(snapshotPath))) {
-        requireThat(receipt.snapshotHash === pending.snapshotHash, 'Missing or damaged snapshot');
+        const accepted = new Set([pending.snapshotHash, pending.rewrittenHash,
+          pending.rewritten?.[receipt.txId], pending.refreshed?.[receipt.txId]].filter(Boolean));
+        requireThat(accepted.has(receipt.snapshotHash), 'Missing or damaged snapshot');
       }
     }
     if (await pathExists(paths.receipt)) {
@@ -1258,6 +1299,15 @@ async function rewriteLegacyState(home) {
   }
   if (await ownedJournalFile(paths.journal)) {
     const journal = await readCanonical(paths.journal, 64 << 20);
+    if (resume && await pathExists(paths.snapshot(journal.txId))) {
+      const pending = await readAdoptionPending(home);
+      if (pending?.journalHash &&
+        journal.snapshotHash !== digest(await readFile(paths.snapshot(journal.txId)))) {
+        const accepted = new Set([pending.journalHash, pending.rewritten?.[journal.txId],
+          pending.refreshed?.[journal.txId]].filter(Boolean));
+        requireThat(accepted.has(journal.snapshotHash), 'Missing or damaged snapshot');
+      }
+    }
     if (hasLegacyMarkers(home, journal) || changed) {
       await detachJournalTwin(home, paths.journal);
       const roots = receiptRoots(journal.before, journal.after);
@@ -1293,7 +1343,13 @@ async function rewriteLegacyState(home) {
 
 async function ensureDir(path) {
   if (await pathExists(path)) return;
-  await mkdir(path, { mode: 0o700 });
+  const mask = process.umask(0o077);
+  try {
+    await mkdir(path, { mode: 0o700 });
+  } finally {
+    process.umask(mask);
+  }
+  if (((await lstat(path)).mode & 0o7777) !== 0o700) await chmod(path, 0o700);
 }
 
 async function interruptedServiceDir(path) {
@@ -1405,7 +1461,19 @@ async function removeEmptyDir(path) {
   }
 }
 
+async function releaseAbandonedPending(home) {
+  if (await pathExists(statePaths(home).receipt) ||
+    await ownedJournalFile(statePaths(home).journal) ||
+    await ownedJournalFile(join(home, '.k-skills-journal.json')) ||
+    await hasLegacyInstall(home)) return;
+  for (const path of adoptionPendingPaths(home)) {
+    const pending = await readPendingFile(path, home);
+    if (pending && ownedPendingRecord(pending)) await unlink(path);
+  }
+}
+
 export async function adoptLegacyHome(home, selectedRoots = []) {
+  await releaseAbandonedPending(home);
   const currentReceipt = statePaths(home).receipt;
   if (await pathExists(currentReceipt) &&
     !hasLegacyMarkers(home, await readCanonical(currentReceipt, 16 << 20)) &&
