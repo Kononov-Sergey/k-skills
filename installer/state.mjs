@@ -437,20 +437,28 @@ async function hashedTempMatchesHome(home, txId, hash) {
 async function leftoverInstallerTemp(home, dir, name) {
   const match = installerTempName.exec(name);
   if (!match) return false;
+  // Filename hash ownership does not require opening the file, so an unreadable
+  // foreign leftover cannot block conversion.
+  if (match[2] && !(await hashedTempMatchesHome(home, match[1], match[2]))) return false;
   let value;
   try {
     value = parseStrictJson(await readFile(join(dir, name)), { canonical: true, maxBytes: 128 << 20 });
   } catch (error) {
-    if (error.code !== 'ENOENT' && !(error instanceof Conflict)) throw error;
+    if (error.code === 'ENOENT') return false;
     let bytes;
     try {
       bytes = await readFile(join(dir, name));
     } catch (readError) {
       if (readError.code === 'ENOENT') return false;
+      if (match[2]) return true;
       throw readError;
     }
+    if (match[2]) {
+      const text = bytes.toString('utf8').trimStart();
+      return bytes.length === 0 || text.startsWith('{') || text.startsWith('[');
+    }
     if (!incompletePendingTempOwned(bytes)) return false;
-    return !match[2] || await hashedTempMatchesHome(home, match[1], match[2]);
+    return true;
   }
   if (!match[2] || installerJournalShape(value)) {
     return installerJournalShape(value) && value.txId === match[1] && journalBelongsToHome(home, value);
