@@ -115,8 +115,15 @@ async function journalInput(home, roots = []) {
       'Active journal changed');
     const value = parseStrictJson(await fd.readFile(), { maxBytes: limits.journal, canonical: true });
     validId(value.txId);
-    const twin = join(home, '.ks-kit-journal.' + value.txId + '.tmp');
-    const other = await lstat(twin);
+    let twin = join(home, '.ks-kit-journal.' + value.txId + '.tmp');
+    let other;
+    try {
+      other = await lstat(twin);
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      twin = join(home, '.k-skills-journal.' + value.txId + '.tmp');
+      other = await lstat(twin);
+    }
     requireThat(other.isFile() && other.nlink === 2 && other.dev === stat.dev && other.ino === stat.ino,
       'Unrecognized journal publication');
     return { value, twin };

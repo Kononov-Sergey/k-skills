@@ -3772,3 +3772,46 @@ test('adoption leaves an unreadable empty foreign hashed temporary file in place
   assert.equal((await stat(hashed)).size, 0);
   assert.equal((await stat(hashed)).mode & 0o777, 0);
 });
+
+test('completed 0.1.0 adoption leaves an empty 0644 personal journal adopt temporary file in place', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  await relocateToLegacyHome(home);
+  const temp = join(home, '.ks-kit-journal.json.ks-kit-adopt.tmp');
+  await writeFile(temp, '', { mode: 0o644 });
+  await chmod(temp, 0o644);
+  const adopted = await readReceipt(context);
+  assert.equal(adopted.entries[0].source, 'ks-kit-bundled');
+  assert.equal((await stat(temp)).size, 0);
+  assert.equal((await stat(temp)).mode & 0o777, 0o644);
+});
+
+test('an interrupted journal rename after a 0.1.0 publication twin remains recoverable', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  crash(context, 'after-publication', 'reinstall');
+  await relocateToLegacyHome(home);
+  const stop = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import fs from 'node:fs/promises';
+    import { syncBuiltinESMExports } from 'node:module';
+    import { join } from 'node:path';
+    const rename = fs.rename;
+    fs.rename = async function (from, to) {
+      await rename(from, to);
+      if (from === join(process.env.HOME, '.k-skills-journal.json') &&
+          to === join(process.env.HOME, '.ks-kit-journal.json')) {
+        process.kill(process.pid, 'SIGKILL');
+      }
+    };
+    syncBuiltinESMExports();
+    const { adoptLegacyHome } = await import(${JSON.stringify(new URL('../../installer/state.mjs', import.meta.url).href)});
+    await adoptLegacyHome(process.env.HOME);
+  `], { env: context.env, encoding: 'utf8', timeout: 10000 });
+  assert.equal(stop.signal, 'SIGKILL', stop.stderr);
+  assert.equal((await stat(join(home, '.ks-kit-journal.json'))).nlink, 2);
+  const recovery = await readRecovery(context);
+  assert.ok(recovery);
+  await recover(context, recovery);
+  assert.equal(await hasJournal(home), false);
+  assert.equal((await readReceipt(context)).entries[0].source, 'ks-kit-bundled');
+});

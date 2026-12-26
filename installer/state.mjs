@@ -282,7 +282,8 @@ async function detachJournalTwin(home, journalPath) {
   const stat = await lstat(journalPath);
   if (stat.nlink !== 2) return;
   for (const name of await readdir(home)) {
-    if (!name.startsWith('.ks-kit-journal.') || !name.endsWith('.tmp')) continue;
+    if (!(name.startsWith('.ks-kit-journal.') || name.startsWith('.k-skills-journal.')) ||
+      !name.endsWith('.tmp')) continue;
     const twin = join(home, name);
     const other = await lstat(twin);
     if (other.ino === stat.ino && other.dev === stat.dev) {
@@ -371,6 +372,10 @@ async function adoptTempOwned(path) {
   }
   if (!(await incompleteAdoptTemp(path))) return false;
   if (!incompletePendingTempOwned(await readFile(path))) return false;
+  if (path.endsWith('/.ks-kit-journal.json.ks-kit-adopt.tmp')) {
+    const info = await lstat(path);
+    if (!info.isFile() || info.uid !== process.getuid() || ((info.mode & 0o7777) & ~0o700) !== 0) return false;
+  }
   if (path.endsWith('/.ks-kit-adopt.pending.ks-kit-adopt.tmp') ||
     path.endsWith('/ks-kit-adopt.pending.ks-kit-adopt.tmp')) {
     const info = await lstat(path);
@@ -1339,12 +1344,18 @@ async function refuseUnsafeInstallerJournal(path) {
   const stat = await lstat(path);
   let linksOk = stat.nlink === 1;
   if (stat.nlink === 2) {
-    const prefix = path.endsWith('.k-skills-journal.json') ? '.k-skills-journal.' : '.ks-kit-journal.';
-    try {
-      const twin = await lstat(join(dirname(path), prefix + journal.txId + '.tmp'));
-      linksOk = twin.isFile() && twin.nlink === 2 && twin.dev === stat.dev && twin.ino === stat.ino;
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
+    const prefixes = path.endsWith('.k-skills-journal.json') ?
+      ['.k-skills-journal.'] : ['.ks-kit-journal.', '.k-skills-journal.'];
+    for (const prefix of prefixes) {
+      try {
+        const twin = await lstat(join(dirname(path), prefix + journal.txId + '.tmp'));
+        if (twin.isFile() && twin.nlink === 2 && twin.dev === stat.dev && twin.ino === stat.ino) {
+          linksOk = true;
+          break;
+        }
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
     }
   }
   requireThat(stat.isFile() && linksOk && stat.uid === process.getuid() && (stat.mode & 0o7777) === 0o600,
