@@ -2453,6 +2453,19 @@ test('EXDEV at replacement preserves the previous committed snapshot', async (t)
   assert.equal(await hasJournal(home), false);
 });
 
+test('legacy recovery beside an unowned pending marker removes installer-created directories', async (t) => {
+  const { context, home } = await fixture(t);
+  crash(context, 'before-rename');
+  await relocateToLegacyHome(home);
+  await writeFile(join(home, '.ks-kit-adopt.pending'), 'personal\n', { mode: 0o600 });
+  const recovery = await readRecovery(context);
+  assert.ok(recovery);
+  await recover(context, recovery);
+  assert.equal(await hasJournal(home), false);
+  assert.deepEqual(await readdir(home), ['.ks-kit-adopt.pending', 'bin']);
+  assert.equal(await readFile(join(home, '.ks-kit-adopt.pending'), 'utf8'), 'personal\n');
+});
+
 test('legacy adoption leaves an unowned personal pending marker in place', async (t) => {
   const { context, home, prepared, plan } = await fixture(t);
   await applyPlan(context, await plan('install', null), prepared, () => {});

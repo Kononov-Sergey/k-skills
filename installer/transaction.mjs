@@ -5,8 +5,8 @@ import { dirname, join } from 'node:path';
 import { checkLocal, currentFile, pairKey, sameFile, validateEntries, validateFileState } from './plan.mjs';
 import { fields, fileLimit, hashPattern } from './release.mjs';
 import { absolutePath, adoptLegacyHome, adoptionCreatedKitHome, digest, encode, finishAdoption, inspectPathChain,
-  journalIsActive, legacyServicePath, ownedAdoptionPending, parseStrictJson, preexistingCurrentHome, readOrdinary, requireThat, statePaths,
-  syncDir, syncExistingParent, within } from './state.mjs';
+  journalIsActive, legacyServicePath, ownedAdoptionPending, parseStrictJson, preexistingCurrentHome, readOrdinary, releaseOwnedStatePending,
+  requireThat, statePaths, syncDir, syncExistingParent, within } from './state.mjs';
 
 const limits = { receipt: 16 << 20, journal: 64 << 20, snapshot: 128 << 20 };
 const txPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -255,10 +255,10 @@ async function adoptionPending(home) {
   return await ownedAdoptionPending(home);
 }
 
-async function removeLegacyInterruptedHome(home, journal) {
-  if (!(await adoptionPending(home))) return;
+async function removeLegacyInterruptedHome(home, journal, pending = null, createdKitHome = null) {
+  if (!(pending ?? await adoptionPending(home))) return;
   const legacy = join(home, '.k-skills');
-  if (await adoptionCreatedKitHome(home) && await inspectPathChain(legacy, home, { directory: true }) &&
+  if ((createdKitHome ?? await adoptionCreatedKitHome(home)) && await inspectPathChain(legacy, home, { directory: true }) &&
     (await readdir(legacy)).length === 0) {
     await removeOwnDir(legacy, home);
   }
@@ -269,8 +269,8 @@ async function removeLegacyInterruptedHome(home, journal) {
   await removeOwnDir(legacy, home);
 }
 
-async function removeAdoptionServiceParent(home, journal) {
-  if (!(await adoptionPending(home)) || await preexistingCurrentHome(home)) return;
+async function removeAdoptionServiceParent(home, journal, pending = null, preexisting = null) {
+  if (!(pending ?? await adoptionPending(home)) || (preexisting ?? await preexistingCurrentHome(home))) return;
   const current = join(home, '.ks-kit');
   const created = journal.createdServiceDirs ?? [];
   if (created.includes(current) || !created.includes(join(current, 'state'))) return;
@@ -425,14 +425,18 @@ export async function recover(context, recovery) {
     await syncDir(home);
     await clearTemps(context, journal);
     await removeOwnFile(paths.snapshot(journal.txId), home);
-    await removeLegacyInterruptedHome(home, journal);
+    const pending = await adoptionPending(home);
+    const createdKitHome = await adoptionCreatedKitHome(home);
+    const preexisting = await preexistingCurrentHome(home);
+    await removeLegacyInterruptedHome(home, journal, pending, createdKitHome);
+    if (pending) await releaseOwnedStatePending(home);
     for (const dir of order(journal.createdServiceDirs).reverse()) {
       await removeOwnDir(dir, home);
       const legacy = legacyServicePath(home, dir);
-      if (legacy !== dir && await adoptionPending(home)) await removeOwnDir(legacy, home);
+      if (legacy !== dir && pending) await removeOwnDir(legacy, home);
     }
-    await removeAdoptionServiceParent(home, journal);
-    if (await adoptionPending(home) && !(await preexistingCurrentHome(home)) &&
+    await removeAdoptionServiceParent(home, journal, pending, preexisting);
+    if (pending && !preexisting &&
       !(await inspectPathChain(statePaths(home).receipt, home))) {
       await removeOwnDir(statePaths(home).state, home);
       await removeOwnDir(join(home, '.ks-kit'), home);

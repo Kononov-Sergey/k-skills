@@ -1150,6 +1150,15 @@ async function moveOwnedEntries(from, to, owned, keepEmpty = false) {
   return moved;
 }
 
+export async function releaseOwnedStatePending(home) {
+  const ids = await currentAdoptionTxIds(home);
+  for (const path of [stateAdoptionPendingPath(statePaths(home).state),
+    stateAdoptionPendingPath(join(home, '.k-skills/state'))]) {
+    const pending = await readPendingFile(path, home);
+    if (pending && ids.has(pending.txId)) await unlink(path);
+  }
+}
+
 export async function finishAdoption(home, recoveredTxId = null) {
   const current = await currentAdoptionTxId(home);
   for (const path of adoptionPendingPaths(home)) {
