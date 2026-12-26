@@ -6,7 +6,7 @@ import { checkLocal, currentFile, pairKey, sameFile, validateEntries, validateFi
 import { fields, fileLimit, hashPattern } from './release.mjs';
 import { absolutePath, adoptLegacyHome, adoptionCreatedKitHome, digest, encode, finishAdoption, inspectPathChain,
   journalIsActive, legacyServicePath, ownedAdoptionPending, parseStrictJson, preexistingCurrentHome, readOrdinary, releaseOwnedStatePending,
-  requireThat, statePaths, syncDir, syncExistingParent, within } from './state.mjs';
+  removeOwnedPublicationTemp, requireThat, statePaths, syncDir, syncExistingParent, within } from './state.mjs';
 
 const limits = { receipt: 16 << 20, journal: 64 << 20, snapshot: 128 << 20 };
 const txPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -247,7 +247,12 @@ async function removeOwnDir(path, home) {
   if (!info) return;
   requireThat(info.uid === process.getuid() && [0o700, 0o2700].includes(info.mode & 0o7777),
     'Unrecognized created directory: ' + path);
-  await rmdir(path);
+  try {
+    await rmdir(path);
+  } catch (error) {
+    if (error.code === 'ENOTEMPTY') return;
+    throw error;
+  }
   await syncDir(dirname(path));
 }
 
@@ -444,9 +449,8 @@ export async function recover(context, recovery) {
   }
   await closeJournal(home, journal);
   // Restoring a deleted journal can leave a publication temp that is no longer a hardlink twin.
-  const publicationMode = (mode) => (mode & ~0o700) === 0;
-  await removeOwnFile(join(home, '.ks-kit-journal.' + journal.txId + '.tmp'), home, publicationMode);
-  await removeOwnFile(join(home, '.k-skills-journal.' + journal.txId + '.tmp'), home, publicationMode);
+  await removeOwnedPublicationTemp(home, join(home, '.ks-kit-journal.' + journal.txId + '.tmp'), journal.txId);
+  await removeOwnedPublicationTemp(home, join(home, '.k-skills-journal.' + journal.txId + '.tmp'), journal.txId);
   await finishAdoption(home, journal.txId);
 }
 

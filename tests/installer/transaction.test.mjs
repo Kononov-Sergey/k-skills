@@ -3445,6 +3445,108 @@ test('an unsafe 0.1.0 hashed journal temporary file does not create the current 
   assert.equal((await readReceipt(context)).entries[0].source, 'ks-kit-bundled');
 });
 
+test('a missing journal after an empty 0.1.0 snapshot temporary file does not create the current service directory', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  crash(context, 'temporary-opened', 'reinstall');
+  await relocateToLegacyHome(home);
+  const state = join(home, '.k-skills/state');
+  const temp = (await readdir(state)).find((name) => name.endsWith('.tmp'));
+  assert.ok(temp);
+  assert.equal((await stat(join(state, temp))).size, 0);
+  const journalPath = join(home, '.k-skills-journal.json');
+  const canonical = await readFile(journalPath);
+  await unlink(journalPath);
+  await assert.rejects(readReceipt(context), /Missing or damaged snapshot/);
+  assert.equal((await stat(join(state, 'receipt.json'))).isFile(), true);
+  assert.equal((await stat(join(state, temp))).size, 0);
+  await assert.rejects(stat(join(home, '.ks-kit')), { code: 'ENOENT' });
+  await writeFile(journalPath, canonical, { mode: 0o600 });
+  await withLocks(home, [], 'exclusive', async () => {
+    await recover(context, await readRecovery(context));
+  });
+  assert.equal(await hasJournal(home), false);
+  assert.equal((await readReceipt(context)).entries[0].source, 'ks-kit-bundled');
+});
+
+test('an unsafe 0.1.0 skill temporary file does not create the current service directory', async (t) => {
+  const { context, home, prepared, plan, script } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  crash(context, 'before-rename', 'reinstall', 'pr-wait');
+  await relocateToLegacyHome(home);
+  const skillDir = dirname(script);
+  for (const name of await readdir(skillDir)) {
+    if (name.startsWith('.ks-kit-journal.') && name.endsWith('.tmp')) {
+      await rename(join(skillDir, name), join(skillDir, name.replace('.ks-kit-journal.', '.k-skills-journal.')));
+    }
+  }
+  const temp = (await readdir(skillDir)).find((name) => name.endsWith('.tmp'));
+  assert.ok(temp);
+  const tempPath = join(skillDir, temp);
+  await chmod(tempPath, 0o644);
+  await assert.rejects(readRecovery(context), /Unsafe file or file exceeds limit|Unrecognized temporary file/);
+  assert.equal((await stat(tempPath)).mode & 0o777, 0o644);
+  assert.equal((await stat(join(home, '.k-skills-journal.json'))).isFile(), true);
+  await assert.rejects(stat(join(home, '.ks-kit')), { code: 'ENOENT' });
+  await chmod(tempPath, 0o600);
+  await withLocks(home, [], 'exclusive', async () => {
+    await recover(context, await readRecovery(context));
+  });
+  assert.equal(await hasJournal(home), false);
+  assert.equal((await readReceipt(context)).entries[0].source, 'ks-kit-bundled');
+});
+
+test('legacy recovery leaves a personal publication temporary file in place', async (t) => {
+  const { context, home } = await fixture(t);
+  crash(context, 'applied-file');
+  await relocateToLegacyHome(home);
+  const journal = parseStrictJson(await readFile(join(home, '.k-skills-journal.json')), { canonical: true, maxBytes: 64 << 20 });
+  const note = join(home, '.k-skills-journal.' + journal.txId + '.tmp');
+  await writeFile(note, 'personal publication note\n', { mode: 0o600 });
+  assert.ok(await readRecovery(context));
+  assert.equal(await readFile(note, 'utf8'), 'personal publication note\n');
+  await withLocks(home, [], 'exclusive', async () => {
+    await recover(context, await readRecovery(context));
+  });
+  assert.equal(await readFile(note, 'utf8'), 'personal publication note\n');
+  assert.equal(await hasJournal(home), false);
+});
+
+test('legacy recovery leaves a personal state note and finishes the interrupted install', async (t) => {
+  const { context, home } = await fixture(t);
+  crash(context, 'applied-file');
+  await relocateToLegacyHome(home);
+  const notes = join(home, '.k-skills/state/notes.md');
+  await writeFile(notes, 'notes\n', { mode: 0o600 });
+  await withLocks(home, [], 'exclusive', async () => {
+    await recover(context, await readRecovery(context));
+  });
+  assert.equal(await readFile(notes, 'utf8'), 'notes\n');
+  assert.equal(await hasJournal(home), false);
+});
+
+test('same-HOME leftover 0.1.0 records beside a later native receipt report a mixed install', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  await relocateToLegacyHome(home);
+  const backup = home + '-legacy-state';
+  t.after(() => rm(backup, { recursive: true, force: true }));
+  await mkdir(backup, { mode: 0o700 });
+  for (const name of await readdir(join(home, '.k-skills/state'))) {
+    await writeFile(join(backup, name), await readFile(join(home, '.k-skills/state', name)), { mode: 0o600 });
+  }
+  assert.equal((await readReceipt(context)).entries[0].source, 'ks-kit-bundled');
+  await applyPlan(context, await plan('update', await readReceipt(context)), prepared, () => {});
+  await mkdir(join(home, '.k-skills/state'), { recursive: true, mode: 0o700 });
+  await chmod(join(home, '.k-skills'), 0o700);
+  for (const name of await readdir(backup)) {
+    await writeFile(join(home, '.k-skills/state', name), await readFile(join(backup, name)), { mode: 0o600 });
+  }
+  await assert.rejects(readReceipt(context), /одновременно/);
+  assert.equal((await stat(join(home, '.ks-kit/state/receipt.json'))).isFile(), true);
+  assert.equal((await stat(join(home, '.k-skills/state/receipt.json'))).isFile(), true);
+});
+
 test('a group-writable 0.1.0 service directory does not create the current service directory', async (t) => {
   const { context, home, prepared, plan } = await fixture(t);
   await applyPlan(context, await plan('install', null), prepared, () => {});

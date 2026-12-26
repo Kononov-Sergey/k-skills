@@ -421,7 +421,12 @@ async function leftoverInstallerTemp(home, dir, name) {
     value = parseStrictJson(await readFile(join(dir, name)), { canonical: true, maxBytes: 128 << 20 });
   } catch (error) {
     if (error.code !== 'ENOENT' && !(error instanceof Conflict)) throw error;
-    return false;
+    try {
+      return (await readFile(join(dir, name))).length === 0;
+    } catch (readError) {
+      if (readError.code === 'ENOENT') return false;
+      throw readError;
+    }
   }
   if (!match[2] || installerJournalShape(value)) {
     return installerJournalShape(value) && value.txId === match[1] && journalBelongsToHome(home, value);
@@ -1177,16 +1182,21 @@ async function refuseDamagedLegacyRecords(home) {
       await ownedCompletedReceipt(currentState) ?
         (await readCanonical(join(currentState, 'receipt.json'), 16 << 20)).txId : null;
     let leftoverTemp = false;
-    for (const dir of [home, legacyState, currentState]) {
+    for (const dir of await installerTempDirs(home)) {
       if (!(await pathExists(dir))) continue;
       for (const name of await readdir(dir)) {
         const match = installerTempName.exec(name);
         if (!match) continue;
         if (reservedJournal) leftoverTemp = true;
         else if (await leftoverInstallerTemp(home, dir, name)) {
-          if (match[2] ? match[1] !== receiptTx :
-            (await readCanonical(join(dir, name), 64 << 20)).before?.txId === receiptTx) {
-            leftoverTemp = true;
+          if (match[2]) leftoverTemp = match[1] !== receiptTx;
+          else {
+            try {
+              leftoverTemp = (await readCanonical(join(dir, name), 64 << 20)).before?.txId === receiptTx;
+            } catch (error) {
+              if (!(error instanceof Conflict) && error.code !== 'ENOENT') throw error;
+              leftoverTemp = true;
+            }
           }
         }
       }
@@ -1220,7 +1230,7 @@ async function refuseDamagedLegacyRecords(home) {
       if (!(await ownedCompletedReceipt(state))) continue;
       receiptTx = (await readCanonical(join(state, 'receipt.json'), 16 << 20)).txId;
     }
-    if (receiptTx) {
+    if (receiptTx && !(await ownedCompletedReceipt(legacyState) && await ownedCompletedReceipt(currentState))) {
       for (const state of [legacyState, currentState]) {
         if (!(await pathExists(state))) continue;
         for (const name of await readdir(state)) {
@@ -1289,8 +1299,31 @@ async function ownedInstallerTemp(home, dir, name) {
   return legacyName !== name && await ownedLegacyTemp(home, dir, legacyName);
 }
 
+async function installerTempDirs(home) {
+  const dirs = new Set([home, join(home, '.k-skills/state'), statePaths(home).state]);
+  for (const journalPath of [join(home, '.k-skills-journal.json'), statePaths(home).journal]) {
+    if (!(await ownedJournalFile(journalPath))) continue;
+    const journal = await readCanonical(journalPath, 64 << 20);
+    for (const operation of journal.operations ?? []) {
+      if (typeof operation.path === 'string') dirs.add(dirname(operation.path));
+    }
+  }
+  for (const state of [join(home, '.k-skills/state'), statePaths(home).state]) {
+    if (!(await ownedCompletedReceipt(state))) continue;
+    const receipt = await readCanonical(join(state, 'receipt.json'), 16 << 20);
+    for (const entry of receipt.entries ?? []) {
+      for (const file of entry.files ?? []) {
+        if (typeof entry.root === 'string' && typeof file.relativePath === 'string') {
+          dirs.add(dirname(join(entry.root, file.relativePath)));
+        }
+      }
+    }
+  }
+  return dirs;
+}
+
 async function refuseUnsafeLegacyTemps(home) {
-  for (const dir of [home, join(home, '.k-skills/state'), statePaths(home).state]) {
+  for (const dir of await installerTempDirs(home)) {
     if (!(await pathExists(dir))) continue;
     for (const name of await readdir(dir)) {
       if (!(await ownedInstallerTemp(home, dir, name))) continue;
@@ -1872,6 +1905,23 @@ export async function adoptLegacyHome(home, selectedRoots = []) {
     await finishAdoption(home);
   }
   return hasLegacyJournal || movedState || movedTemplates || changed;
+}
+
+export async function removeOwnedPublicationTemp(home, path, txId) {
+  if (!(await pathExists(path))) return;
+  let value;
+  try {
+    value = parseStrictJson(await readFile(path), { canonical: true, maxBytes: 64 << 20 });
+  } catch (error) {
+    if (error.code === 'ENOENT' || error instanceof Conflict) return;
+    throw error;
+  }
+  if (!(installerJournalShape(value) && value.txId === txId && journalBelongsToHome(home, value))) return;
+  const info = await lstat(path);
+  requireThat(info.isFile() && info.uid === process.getuid() && ((info.mode & 0o7777) & ~0o700) === 0,
+    'Unrecognized temporary file: ' + path);
+  await unlink(path);
+  await syncDir(dirname(path));
 }
 
 export async function syncDir(path) {
