@@ -2990,6 +2990,19 @@ test('legacy 0.1.0 adoption honors a restrictive umask', async (t) => {
   assert.equal((await stat(statePaths(home).state)).mode & 0o7777, 0o700);
 });
 
+test('completed 0.1.0 adoption leaves short personal journal adopt temporary files in place', async (t) => {
+  for (const contents of ['{', '{"schema"', '{personal']) {
+    const { context, home, prepared, plan } = await fixture(t);
+    await applyPlan(context, await plan('install', null), prepared, () => {});
+    await relocateToLegacyHome(home);
+    const temp = join(home, '.ks-kit-journal.json.ks-kit-adopt.tmp');
+    await writeFile(temp, contents, { mode: 0o600 });
+    const adopted = await readReceipt(context);
+    assert.equal(adopted.entries[0].source, 'ks-kit-bundled');
+    assert.equal(await readFile(temp, 'utf8'), contents);
+  }
+});
+
 test('completed 0.1.0 adoption leaves short personal pending temporary files in place', async (t) => {
   for (const contents of ['{', '{"schema"']) {
     for (const place of ['home', 'legacy-state']) {

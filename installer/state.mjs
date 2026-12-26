@@ -370,9 +370,10 @@ async function adoptTempOwned(path) {
     if (error.code !== 'ENOENT' && !(error instanceof Conflict)) throw error;
   }
   if (!(await incompleteAdoptTemp(path))) return false;
+  if (!incompletePendingTempOwned(await readFile(path))) return false;
   if (path.endsWith('/.ks-kit-adopt.pending.ks-kit-adopt.tmp') ||
     path.endsWith('/ks-kit-adopt.pending.ks-kit-adopt.tmp')) {
-    return incompletePendingTempOwned(await readFile(path));
+    return true;
   }
   const home = homeFromAdoptPath(path);
   const snapshotTemp = /\/snapshot\.([a-f0-9-]{36})\.json\.ks-kit-adopt\.tmp$/.exec(path);
