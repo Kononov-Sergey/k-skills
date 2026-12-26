@@ -698,7 +698,8 @@ async function readAdoptionPending(home) {
     const value = parseStrictJson(file.bytes, { maxBytes: 1024, canonical: true });
     const keys = Object.keys(value ?? {});
     const allowed = new Set(['schema', 'txId', 'preexistingCurrent', 'createdKitHome', 'adopted',
-      'snapshotHash', 'rewrittenHash']);
+      'snapshotHash', 'rewrittenHash', 'rewritten']);
+    const rewritten = value?.rewritten;
     if (value?.schema === 1 && adoptionTxPattern.test(value?.txId) &&
       keys.every((key) => allowed.has(key)) && keys.includes('schema') && keys.includes('txId') &&
       (value.preexistingCurrent === undefined || typeof value.preexistingCurrent === 'boolean') &&
@@ -707,7 +708,10 @@ async function readAdoptionPending(home) {
       (value.snapshotHash === undefined ||
         (typeof value.snapshotHash === 'string' && value.snapshotHash.length === 64)) &&
       (value.rewrittenHash === undefined ||
-        (typeof value.rewrittenHash === 'string' && value.rewrittenHash.length === 64))) {
+        (typeof value.rewrittenHash === 'string' && value.rewrittenHash.length === 64)) &&
+      (rewritten === undefined || (rewritten !== null && typeof rewritten === 'object' &&
+        !Array.isArray(rewritten) && Object.entries(rewritten).every(([txId, hash]) =>
+          adoptionTxPattern.test(txId) && typeof hash === 'string' && hash.length === 64)))) {
       return value;
     }
     return null;
@@ -784,10 +788,15 @@ async function adoptionResume(home) {
   return await adoptionPendingExists(home) && await adoptionRewriteStarted(home);
 }
 
-async function rememberRewrittenSnapshotHash(home, hash) {
+async function rememberRewrittenSnapshotHash(home, txId, hash) {
   const pending = await readAdoptionPending(home);
-  if (!pending || pending.rewrittenHash === hash) return;
-  await writeCanonical(adoptionPendingPath(home), { ...pending, rewrittenHash: hash });
+  if (!pending) return;
+  const rewritten = { ...(pending.rewritten ?? {}), [txId]: hash };
+  if (pending.rewritten?.[txId] === hash &&
+    (pending.txId !== txId || pending.rewrittenHash === hash)) return;
+  const next = { ...pending, rewritten };
+  if (pending.txId === txId) next.rewrittenHash = hash;
+  await writeCanonical(adoptionPendingPath(home), next);
 }
 
 async function assertResumeLegacySnapshotBytes(home) {
@@ -835,12 +844,23 @@ async function assertResumeLegacySnapshotBytes(home) {
 
 async function assertRewrittenSnapshotHash(home) {
   const pending = await readAdoptionPending(home);
-  if (!pending?.rewrittenHash || await currentSnapshotsStillLegacy(home)) return;
-  const txId = pending.txId;
-  const snapshotPath = await pathExists(statePaths(home).snapshot(txId)) ? statePaths(home).snapshot(txId) :
-    join(home, '.k-skills/state/snapshot.' + txId + '.json');
-  if (!(await pathExists(snapshotPath))) return;
-  requireThat(digest(await readFile(snapshotPath)) === pending.rewrittenHash, 'Missing or damaged snapshot');
+  if (!pending) return;
+  const rewritten = { ...(pending.rewritten ?? {}) };
+  if (pending.rewrittenHash) rewritten[pending.txId] = pending.rewrittenHash;
+  for (const [txId, hash] of Object.entries(rewritten)) {
+    const snapshotPath = await pathExists(statePaths(home).snapshot(txId)) ? statePaths(home).snapshot(txId) :
+      join(home, '.k-skills/state/snapshot.' + txId + '.json');
+    if (!(await pathExists(snapshotPath))) continue;
+    let snapshot;
+    try {
+      snapshot = await readCanonical(snapshotPath, 128 << 20);
+    } catch (error) {
+      if (error instanceof Conflict) requireThat(false, 'Missing or damaged snapshot');
+      throw error;
+    }
+    if (hasLegacyMarkers(home, snapshot)) continue;
+    requireThat(digest(await readFile(snapshotPath)) === hash, 'Missing or damaged snapshot');
+  }
 }
 
 async function writeAdoptionPending(home) {
@@ -1117,7 +1137,7 @@ async function rewriteLegacyState(home) {
       };
       next.affectedDirs = recomputeAffectedDirs(home, next);
       const pending = await readAdoptionPending(home);
-      if (pending?.txId === snapshot.txId) await rememberRewrittenSnapshotHash(home, digest(encode(next)));
+      if (pending) await rememberRewrittenSnapshotHash(home, snapshot.txId, digest(encode(next)));
       await writeCanonical(snapshotPath, next);
       changed = true;
     }

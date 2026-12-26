@@ -1816,6 +1816,39 @@ test('a leftover adoption marker after an empty 0.1.0 snapshot rewrite does not 
   assert.deepEqual(await readFile(receiptPath), receiptBefore);
 });
 
+test('interrupted 0.1.0 reinstall recovery does not hide journal snapshot damage after rewrite', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  crash(context, 'applied-file', 'reinstall');
+  await relocateToLegacyHome(home);
+  const journal = parseStrictJson(await readFile(join(home, '.k-skills-journal.json')), { canonical: true });
+  const stop = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import fs from 'node:fs/promises';
+    import { syncBuiltinESMExports } from 'node:module';
+    const rename = fs.rename;
+    fs.rename = async (from, to) => {
+      const result = await rename(from, to);
+      if (String(from).includes('/snapshot.') && String(from).endsWith('.ks-kit-adopt.tmp') &&
+        String(to).endsWith('/snapshot.' + process.env.JOURNAL_TX + '.json')) {
+        process.kill(process.pid, 'SIGKILL');
+      }
+      return result;
+    };
+    syncBuiltinESMExports();
+    const { adoptLegacyHome } = await import(${JSON.stringify(new URL('../../installer/state.mjs', import.meta.url).href)});
+    await adoptLegacyHome(process.env.HOME);
+  `], { env: { ...context.env, JOURNAL_TX: journal.txId }, encoding: 'utf8', timeout: 10000 });
+  assert.equal(stop.signal, 'SIGKILL', stop.stderr);
+  const snapshotPath = statePaths(home).snapshot(journal.txId);
+  const snapshot = parseStrictJson(await readFile(snapshotPath), { canonical: true });
+  const { txId, ...rest } = snapshot;
+  await writeFile(snapshotPath, encode({ txId, ...rest }));
+  const journalPath = join(home, '.ks-kit-journal.json');
+  const journalBefore = await readFile(journalPath);
+  await assert.rejects(readRecovery(context), /Missing or damaged snapshot/);
+  assert.deepEqual(await readFile(journalPath), journalBefore);
+});
+
 test('committed 0.1.0 reinstall recovery resumes after a leftover previous snapshot adopt temp', async (t) => {
   const { context, home, prepared, plan } = await fixture(t);
   await applyPlan(context, await plan('install', null), prepared, () => {});
