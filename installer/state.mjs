@@ -475,39 +475,31 @@ async function hashedTempMatchesHome(home, txId, hash) {
     digest(legacyServicePath(home, path)).slice(0, 20) === hash);
 }
 
-async function leftoverInstallerTemp(home, dir, name) {
-  const match = installerTempName.exec(name);
-  if (!match) return false;
+async function leftoverHashedInstallerTemp(home, dir, name, txId, hash) {
   // Filename hash ownership does not require opening the file, so an unreadable
   // foreign leftover cannot block conversion.
-  if (match[2] && !(await hashedTempMatchesHome(home, match[1], match[2]))) return false;
+  if (!(await hashedTempMatchesHome(home, txId, hash))) return false;
+  let bytes;
+  try {
+    bytes = await readStateFile(join(dir, name), adoptTempLimit);
+  } catch (error) {
+    return error.code !== 'ENOENT';
+  }
   let value;
   try {
-    value = parseStrictJson(await readStateFile(join(dir, name), 128 << 20), { canonical: true, maxBytes: 128 << 20 });
+    value = parseStrictJson(bytes, { canonical: true, maxBytes: adoptTempLimit });
   } catch (error) {
-    if (error.code === 'ENOENT') return false;
-    let bytes;
-    try {
-      bytes = await readStateFile(join(dir, name));
-    } catch (readError) {
-      if (readError.code === 'ENOENT') return false;
-      if (match[2]) return true;
-      throw readError;
-    }
-    if (match[2]) {
-      const text = bytes.toString('utf8').trimStart();
-      return bytes.length === 0 || text.startsWith('{') || text.startsWith('[');
-    }
-    if (!incompletePendingTempOwned(bytes, [match[1]])) return false;
-    return true;
+    if (!(error instanceof Conflict)) throw error;
+    const text = bytes.toString('utf8').trimStart();
+    return bytes.length === 0 || text.startsWith('{') || text.startsWith('[');
   }
-  if (!match[2] || installerJournalShape(value)) {
-    return installerJournalShape(value) && value.txId === match[1] && journalBelongsToHome(home, value);
+  if (installerJournalShape(value)) {
+    return value.txId === txId && journalBelongsToHome(home, value);
   }
   if (installerReceiptShape(value)) {
-    return value.txId === match[1] && receiptBelongsToHome(home, value);
+    return value.txId === txId && receiptBelongsToHome(home, value);
   }
-  return value?.schema === 1 && value.txId === match[1] && Array.isArray(value.operations) &&
+  return value?.schema === 1 && value.txId === txId && Array.isArray(value.operations) &&
     Array.isArray(value.after) && value.blobs !== null && typeof value.blobs === 'object' &&
     !Array.isArray(value.blobs) && snapshotBelongsToHome(home, value);
 }
@@ -1295,29 +1287,21 @@ async function refuseDamagedLegacyRecords(home) {
     requireThat(false, 'Missing or damaged snapshot');
   }
   if (!ownedJournal) {
-    const reservedJournal = await pathExists(join(home, '.k-skills-journal.json')) ||
-      await pathExists(statePaths(home).journal);
     const receiptTx = await ownedCompletedReceipt(legacyState) ?
       (await readCanonical(join(legacyState, 'receipt.json'), 16 << 20)).txId :
       await ownedCompletedReceipt(currentState) ?
         (await readCanonical(join(currentState, 'receipt.json'), 16 << 20)).txId : null;
-    let leftoverTemp = false;
+    let leftoverTemp = await reservedJournalHasPublicationTwin(home);
     for (const dir of await installerTempDirs(home)) {
+      if (leftoverTemp) break;
       if (!(await pathExists(dir))) continue;
       for (const name of await readdir(dir)) {
         const match = installerTempName.exec(name);
-        if (!match) continue;
-        if (reservedJournal && await reservedJournalHasPublicationTwin(home)) leftoverTemp = true;
-        else if (await leftoverInstallerTemp(home, dir, name)) {
-          if (match[2]) leftoverTemp = match[1] !== receiptTx;
-          else {
-            // 0.1.0 leaves an unpublished journal temporary file inert when no journal exists.
-            try {
-              await readCanonical(join(dir, name), 64 << 20);
-            } catch (error) {
-              if (!(error instanceof Conflict) && error.code !== 'ENOENT') throw error;
-            }
-          }
+        // Without a publication twin, a standalone journal temp is inert.
+        if (!match?.[2] || match[1] === receiptTx) continue;
+        if (await leftoverHashedInstallerTemp(home, dir, name, match[1], match[2])) {
+          leftoverTemp = true;
+          break;
         }
       }
     }

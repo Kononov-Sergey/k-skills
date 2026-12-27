@@ -3699,6 +3699,23 @@ test('legacy 0.1.0 adoption succeeds beside an empty unpublished journal tempora
   assert.equal((await stat(join(home, leftover))).size, 0);
 });
 
+test('legacy adoption preserves an unreadable unpublished journal temporary file', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  await relocateToLegacyHome(home);
+  const leftover = join(home, '.k-skills-journal.12345678-1234-4234-8234-123456789abc.tmp');
+  await writeFile(leftover, '');
+  await chmod(leftover, 0o000);
+  const before = await stat(leftover);
+  assert.equal((await readReceipt(context)).entries[0].source, 'ks-kit-bundled');
+  await assert.rejects(stat(join(home, '.ks-kit-journal.12345678-1234-4234-8234-123456789abc.tmp')),
+    { code: 'ENOENT' });
+  const after = await stat(leftover);
+  assert.equal(after.ino, before.ino);
+  assert.equal(after.size, 0);
+  assert.equal(after.mode & 0o777, 0);
+});
+
 test('legacy 0.1.0 adoption succeeds beside a truncated unpublished journal temporary file', async (t) => {
   const { context, home, prepared, plan } = await fixture(t);
   await applyPlan(context, await plan('install', null), prepared, () => {});
