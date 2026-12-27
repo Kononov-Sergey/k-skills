@@ -613,14 +613,14 @@ test('interrupted adoption keeps the previous snapshot readable', async (t) => {
     .filter((name) => name.startsWith('snapshot.'));
   const before = await readFile(join(home, '.k-skills/state', snapshots[0]));
   const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
-    import fs from 'node:fs/promises';
+    import fs from 'node:fs';
     import { syncBuiltinESMExports } from 'node:module';
-    const open = fs.open;
-    fs.open = async (path, flags, mode) => {
+    const openSync = fs.openSync;
+    fs.openSync = (path, flags, mode) => {
       if (String(path).includes('/snapshot.') && String(path).endsWith('.ks-kit-adopt.tmp')) {
         process.kill(process.pid, 'SIGKILL');
       }
-      return open(path, flags, mode);
+      return openSync(path, flags, mode);
     };
     syncBuiltinESMExports();
     const { adoptLegacyHome } = await import(${JSON.stringify(new URL('../../installer/state.mjs', import.meta.url).href)});
@@ -757,12 +757,12 @@ test('interrupted adoption can resume after the receipt rewrite', async (t) => {
   crash(context, 'applied-file', 'reinstall');
   await relocateToLegacyHome(home);
   const stop = spawnSync(process.execPath, ['--input-type=module', '-e', `
-    import fs from 'node:fs/promises';
+    import fs from 'node:fs';
     import { syncBuiltinESMExports } from 'node:module';
-    const open = fs.open;
-    fs.open = async (path, flags, mode) => {
+    const openSync = fs.openSync;
+    fs.openSync = (path, flags, mode) => {
       if (String(path).endsWith('/.ks-kit-journal.json.ks-kit-adopt.tmp')) process.kill(process.pid, 'SIGKILL');
-      return open(path, flags, mode);
+      return openSync(path, flags, mode);
     };
     syncBuiltinESMExports();
     const { adoptLegacyHome } = await import(${JSON.stringify(new URL('../../installer/state.mjs', import.meta.url).href)});
@@ -3784,6 +3784,48 @@ test('completed 0.1.0 adoption leaves an empty 0644 personal journal adopt tempo
   assert.equal(adopted.entries[0].source, 'ks-kit-bundled');
   assert.equal((await stat(temp)).size, 0);
   assert.equal((await stat(temp)).mode & 0o777, 0o644);
+});
+
+test('completed legacy adoption preserves private personal journal temporary files', async (t) => {
+  for (const contents of ['', '{"draft":true}', '{"schema":1,"txId":']) {
+    const { context, home, prepared, plan } = await fixture(t);
+    await applyPlan(context, await plan('install', null), prepared, () => {});
+    await relocateToLegacyHome(home);
+    const temp = join(home, '.ks-kit-journal.json.ks-kit-adopt.tmp');
+    await writeFile(temp, contents, { mode: 0o600 });
+    assert.equal((await readReceipt(context)).entries[0].source, 'ks-kit-bundled');
+    assert.equal(await readFile(temp, 'utf8'), contents);
+    assert.equal((await stat(temp)).mode & 0o777, 0o600);
+  }
+});
+
+test('legacy adoption can retry after opening a temporary file under a restrictive umask', async (t) => {
+  for (const interrupted of [false, true]) {
+    const { context, home, prepared, plan } = await fixture(t);
+    await applyPlan(context, await plan('install', null), prepared, () => {});
+    if (interrupted) crash(context, 'after-publication', 'reinstall');
+    await relocateToLegacyHome(home);
+    const basename = interrupted ? '.ks-kit-journal.json' : '.ks-kit-adopt.pending';
+    const temp = join(home, basename + '.ks-kit-adopt.tmp');
+    const stop = spawnSync(process.execPath, ['--input-type=module', '-e', `
+      import fs from 'node:fs';
+      import { syncBuiltinESMExports } from 'node:module';
+      const openSync = fs.openSync;
+      fs.openSync = function (path, ...args) {
+        const file = openSync(path, ...args);
+        if (path === process.env.ADOPT_TEMP) process.kill(process.pid, 'SIGKILL');
+        return file;
+      };
+      syncBuiltinESMExports();
+      process.umask(0o777);
+      const { adoptLegacyHome } = await import(${JSON.stringify(new URL('../../installer/state.mjs', import.meta.url).href)});
+      await adoptLegacyHome(process.env.HOME);
+    `], { env: { ...context.env, ADOPT_TEMP: temp }, encoding: 'utf8', timeout: 10000 });
+    assert.equal(stop.signal, 'SIGKILL', stop.stderr);
+    assert.equal((await stat(temp)).size, 0);
+    if (interrupted) await recover(context, await readRecovery(context));
+    assert.equal((await readReceipt(context)).entries[0].source, 'ks-kit-bundled');
+  }
 });
 
 test('an interrupted journal rename after a 0.1.0 publication twin remains recoverable', async (t) => {

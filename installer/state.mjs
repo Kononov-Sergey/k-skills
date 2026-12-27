@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { constants } from 'node:fs';
+import { closeSync, constants, fsyncSync, openSync, writeFileSync } from 'node:fs';
 import { chmod, lstat, mkdir, open, readdir, readFile, rename, rmdir, unlink } from 'node:fs/promises';
 import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 
@@ -237,14 +237,20 @@ async function writeCanonical(path, value) {
     requireThat(await adoptTempOwned(temp), 'Unrecognized temporary file: ' + temp);
     await unlink(temp);
   }
-  const file = await open(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL |
-    constants.O_NOFOLLOW, 0o600);
+  // Create the file with its final mode so a crash after open leaves it readable.
+  const mask = process.umask(0o077);
+  let file;
   try {
-    await file.writeFile(encode(value));
-    await file.chmod(0o600);
-    await file.sync();
+    file = openSync(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL |
+      constants.O_NOFOLLOW, 0o600);
   } finally {
-    await file.close();
+    process.umask(mask);
+  }
+  try {
+    writeFileSync(file, encode(value));
+    fsyncSync(file);
+  } finally {
+    closeSync(file);
   }
   await rename(temp, path);
   await syncDir(dirname(path));
@@ -362,17 +368,20 @@ function incompletePendingTempOwned(bytes) {
 }
 
 async function adoptTempOwned(path) {
+  const home = homeFromAdoptPath(path);
+  const journalTemp = path.endsWith('/.ks-kit-journal.json.ks-kit-adopt.tmp');
+  if (journalTemp && !(await ownedJournalFile(join(home, '.ks-kit-journal.json'))) &&
+    !(await ownedJournalFile(join(home, '.k-skills-journal.json')))) return false;
   try {
     const value = parseStrictJson(await readFile(path), { canonical: true, maxBytes: 128 << 20 });
     if (!ownedAdoptTemp(path, value)) return false;
-    const home = homeFromAdoptPath(path);
     return Boolean(home && (await currentAdoptionTxIds(home)).has(value.txId));
   } catch (error) {
     if (error.code !== 'ENOENT' && !(error instanceof Conflict)) throw error;
   }
   if (!(await incompleteAdoptTemp(path))) return false;
   if (!incompletePendingTempOwned(await readFile(path))) return false;
-  if (path.endsWith('/.ks-kit-journal.json.ks-kit-adopt.tmp')) {
+  if (journalTemp) {
     const info = await lstat(path);
     if (!info.isFile() || info.uid !== process.getuid() || ((info.mode & 0o7777) & ~0o700) !== 0) return false;
   }
@@ -381,7 +390,6 @@ async function adoptTempOwned(path) {
     const info = await lstat(path);
     return info.isFile() && info.uid === process.getuid() && ((info.mode & 0o7777) & ~0o700) === 0;
   }
-  const home = homeFromAdoptPath(path);
   const snapshotTemp = /\/snapshot\.([a-f0-9-]{36})\.json\.ks-kit-adopt\.tmp$/.exec(path);
   if (snapshotTemp && home && !(await currentAdoptionTxIds(home)).has(snapshotTemp[1])) return false;
   return Boolean(home && await ownedAdoptionPending(home));
