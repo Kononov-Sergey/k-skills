@@ -1,16 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { chmodSync, constants, lstatSync, mkdirSync } from 'node:fs';
-import { link, lstat, open, rename, rmdir, unlink } from 'node:fs/promises';
+import { link, lstat, open, readdir, rename, rmdir, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { checkLocal, currentFile, pairKey, sameFile, validateEntries, validateFileState } from './plan.mjs';
 import { fields, fileLimit, hashPattern } from './release.mjs';
-import { absolutePath, digest, encode, inspectPathChain, parseStrictJson, readOrdinary,
-  requireThat, statePaths, syncDir, syncExistingParent, within } from './state.mjs';
+import { absolutePath, adoptLegacyHome, adoptionCreatedKitHome, digest, encode, finishAdoption, inspectPathChain,
+  journalIsActive, legacyServicePath, ownedAdoptionPending, parseStrictJson, preexistingCurrentHome, readOrdinary, releaseOwnedStatePending,
+  removeOwnedPublicationTemp, requireThat, statePaths, syncDir, syncExistingParent, within } from './state.mjs';
 
 const limits = { receipt: 16 << 20, journal: 64 << 20, snapshot: 128 << 20 };
 const txPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const hash = (value) => value === null ? null : digest(encode(value));
-const transactionTemp = (path, id) => join(dirname(path), '.k-skills-journal.' + id + '.' +
+const transactionTemp = (path, id) => join(dirname(path), '.ks-kit-journal.' + id + '.' +
   digest(path).slice(0, 20) + '.tmp');
 const depthOrder = (a, b) => a.length - b.length || a.localeCompare(b);
 const order = (paths) => [...new Set(paths)].sort(depthOrder);
@@ -47,7 +48,7 @@ async function replace(path, data, mode, id, hook = () => {}, recheck = () => {}
 }
 
 async function publish(home, journal, path, hook = () => {}) {
-  const temp = join(home, '.k-skills-journal.' + journal.txId + '.tmp');
+  const temp = join(home, '.ks-kit-journal.' + journal.txId + '.tmp');
   await writeTemp(temp, encode(journal), 0o600);
   await hook('before-publication', path);
   await link(temp, path);
@@ -71,8 +72,13 @@ async function checkReceipt(receipt, context) {
   await validateEntries(receipt.entries, context.clients, context.release);
 }
 
+function adoptionRoots(context) {
+  return (context.clients ?? []).map(({ root }) => root).filter((root) => root && root !== context.home);
+}
+
 export async function readReceipt(context) {
   const { home } = context;
+  await adoptLegacyHome(home, adoptionRoots(context));
   await checkServiceDirectories(context);
   const receipt = await readRecord(statePaths(home).receipt, home, limits.receipt);
   await checkReceipt(receipt, context);
@@ -81,7 +87,7 @@ export async function readReceipt(context) {
 
 async function checkServiceDirectories({ home, mountinfo }) {
   await checkLocal(statePaths(home).state, mountinfo);
-  for (const dir of [join(home, '.k-skills'), statePaths(home).state]) {
+  for (const dir of [join(home, '.ks-kit'), statePaths(home).state]) {
     const stat = await inspectPathChain(dir, home, { directory: true });
     const forbidden = dir === statePaths(home).state ? 0o077 : 0o022;
     requireThat(!stat || (stat.uid === process.getuid() && (stat.mode & forbidden) === 0),
@@ -89,7 +95,8 @@ async function checkServiceDirectories({ home, mountinfo }) {
   }
 }
 
-async function journalInput(home) {
+async function journalInput(home, roots = []) {
+  await adoptLegacyHome(home, roots);
   const { journal } = statePaths(home);
   let stat;
   try {
@@ -108,8 +115,15 @@ async function journalInput(home) {
       'Active journal changed');
     const value = parseStrictJson(await fd.readFile(), { maxBytes: limits.journal, canonical: true });
     validId(value.txId);
-    const twin = join(home, '.k-skills-journal.' + value.txId + '.tmp');
-    const other = await lstat(twin);
+    let twin = join(home, '.ks-kit-journal.' + value.txId + '.tmp');
+    let other;
+    try {
+      other = await lstat(twin);
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      twin = join(home, '.k-skills-journal.' + value.txId + '.tmp');
+      other = await lstat(twin);
+    }
     requireThat(other.isFile() && other.nlink === 2 && other.dev === stat.dev && other.ino === stat.ino,
       'Unrecognized journal publication');
     return { value, twin };
@@ -118,14 +132,9 @@ async function journalInput(home) {
   }
 }
 
-export async function hasJournal(home) {
-  try {
-    await lstat(statePaths(home).journal);
-    return true;
-  } catch (error) {
-    if (error.code === 'ENOENT') return false;
-    throw error;
-  }
+export async function hasJournal(home, roots = []) {
+  await adoptLegacyHome(home, roots);
+  return journalIsActive(home);
 }
 
 function ownedFiles(entries) {
@@ -245,8 +254,43 @@ async function removeOwnDir(path, home) {
   if (!info) return;
   requireThat(info.uid === process.getuid() && [0o700, 0o2700].includes(info.mode & 0o7777),
     'Unrecognized created directory: ' + path);
-  await rmdir(path);
+  try {
+    await rmdir(path);
+  } catch (error) {
+    if (error.code === 'ENOTEMPTY') return;
+    throw error;
+  }
   await syncDir(dirname(path));
+}
+
+async function adoptionPending(home) {
+  return await ownedAdoptionPending(home);
+}
+
+async function removeLegacyInterruptedHome(home, journal, pending = null, createdKitHome = null) {
+  if (!(pending ?? await adoptionPending(home))) return;
+  const legacy = join(home, '.k-skills');
+  if ((createdKitHome ?? await adoptionCreatedKitHome(home)) && await inspectPathChain(legacy, home, { directory: true }) &&
+    (await readdir(legacy)).length === 0) {
+    await removeOwnDir(legacy, home);
+  }
+  if (!(journal.createdServiceDirs ?? []).includes(join(home, '.ks-kit'))) return;
+  if (await inspectPathChain(join(home, '.ks-kit'), home, { directory: true })) return;
+  if (!(await inspectPathChain(legacy, home, { directory: true }))) return;
+  if ((await readdir(legacy)).length) return;
+  await removeOwnDir(legacy, home);
+}
+
+async function removeAdoptionServiceParent(home, journal, pending = null, preexisting = null) {
+  if (!(pending ?? await adoptionPending(home)) || (preexisting ?? await preexistingCurrentHome(home))) return;
+  const current = join(home, '.ks-kit');
+  const created = journal.createdServiceDirs ?? [];
+  if (created.includes(current) || !created.includes(join(current, 'state'))) return;
+  if (!(await inspectPathChain(join(home, '.k-skills'), home, { directory: true }))) return;
+  if (await inspectPathChain(statePaths(home).receipt, home)) return;
+  if (!(await inspectPathChain(current, home, { directory: true }))) return;
+  if ((await readdir(current)).length) return;
+  await removeOwnDir(current, home);
 }
 
 async function createDir(path, { home }) {
@@ -335,7 +379,7 @@ async function classify(context, journal) {
 }
 
 export async function readRecovery(context) {
-  const input = await journalInput(context.home);
+  const input = await journalInput(context.home, adoptionRoots(context));
   if (!input) return null;
   await checkJournal(input.value, context);
   const committed = await classify(context, input.value);
@@ -393,9 +437,28 @@ export async function recover(context, recovery) {
     await syncDir(home);
     await clearTemps(context, journal);
     await removeOwnFile(paths.snapshot(journal.txId), home);
-    for (const dir of order(journal.createdServiceDirs).reverse()) await removeOwnDir(dir, home);
+    const pending = await adoptionPending(home);
+    const createdKitHome = await adoptionCreatedKitHome(home);
+    const preexisting = await preexistingCurrentHome(home);
+    await removeLegacyInterruptedHome(home, journal, pending, createdKitHome);
+    if (pending) await releaseOwnedStatePending(home);
+    for (const dir of order(journal.createdServiceDirs).reverse()) {
+      await removeOwnDir(dir, home);
+      const legacy = legacyServicePath(home, dir);
+      if (legacy !== dir && pending) await removeOwnDir(legacy, home);
+    }
+    await removeAdoptionServiceParent(home, journal, pending, preexisting);
+    if (pending && !preexisting &&
+      !(await inspectPathChain(statePaths(home).receipt, home))) {
+      await removeOwnDir(statePaths(home).state, home);
+      await removeOwnDir(join(home, '.ks-kit'), home);
+    }
   }
   await closeJournal(home, journal);
+  // Restoring a deleted journal can leave a publication temp that is no longer a hardlink twin.
+  await removeOwnedPublicationTemp(home, join(home, '.ks-kit-journal.' + journal.txId + '.tmp'), journal.txId);
+  await removeOwnedPublicationTemp(home, join(home, '.k-skills-journal.' + journal.txId + '.tmp'), journal.txId);
+  await finishAdoption(home, journal.txId);
 }
 
 async function buildSnapshot(context, plan, txId) {
@@ -433,7 +496,7 @@ async function buildSnapshot(context, plan, txId) {
 export async function applyPlan(context, plan, prepared, verify) {
   const { home, hook = () => {} } = context;
   const paths = statePaths(home);
-  requireThat(!await hasJournal(home), 'Recover the active journal first');
+  requireThat(!await hasJournal(home, adoptionRoots(context)), 'Recover the active journal first');
   requireThat(hash(await readReceipt(context)) === hash(plan.before), 'Receipt changed');
   const txId = randomUUID();
   const snapshot = await buildSnapshot(context, plan, txId);
