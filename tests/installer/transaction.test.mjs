@@ -3786,6 +3786,40 @@ test('completed 0.1.0 adoption leaves an empty 0644 personal journal adopt tempo
   assert.equal((await stat(temp)).mode & 0o777, 0o644);
 });
 
+test('legacy adoption keeps private record modes under an inherited default ACL', async (t) => {
+  for (const interrupted of [false, true]) {
+    const { context, home, prepared, plan } = await fixture(t);
+    await applyPlan(context, await plan('install', null), prepared, () => {});
+    if (interrupted) crash(context, 'after-publication', 'reinstall');
+    await relocateToLegacyHome(home);
+    const acl = spawnSync('python3', ['-c', `
+import errno, os, struct, sys
+# Default ACL: owner r-x, group and other ---.
+entries = [(1, 5), (4, 0), (32, 0)]
+value = struct.pack('<I', 2) + b''.join(struct.pack('<HHI', tag, mode, 0xffffffff) for tag, mode in entries)
+try:
+    os.setxattr(sys.argv[1], 'system.posix_acl_default', value)
+except OSError as error:
+    if error.errno == errno.ENOTSUP:
+        sys.exit(77)
+    raise
+`, home], { encoding: 'utf8' });
+    if (acl.status === 77) return t.skip('filesystem does not support POSIX default ACLs');
+    assert.equal(acl.status, 0, acl.stderr || String(acl.error));
+    if (interrupted) {
+      const recovery = await readRecovery(context);
+      assert.ok(recovery);
+      assert.equal((await stat(statePaths(home).journal)).mode & 0o777, 0o600);
+      await recover(context, recovery);
+    }
+    const receipt = await readReceipt(context);
+    assert.equal(receipt.entries[0].source, 'ks-kit-bundled');
+    for (const path of [statePaths(home).receipt, statePaths(home).snapshot(receipt.txId)]) {
+      assert.equal((await stat(path)).mode & 0o777, 0o600);
+    }
+  }
+});
+
 test('completed legacy adoption preserves private personal journal temporary files', async (t) => {
   for (const contents of ['', '{"draft":true}', '{"schema":1,"txId":']) {
     const { context, home, prepared, plan } = await fixture(t);

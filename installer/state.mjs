@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { closeSync, constants, fsyncSync, openSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, fchmodSync, fsyncSync, openSync, writeFileSync } from 'node:fs';
 import { chmod, lstat, mkdir, open, readdir, readFile, rename, rmdir, unlink } from 'node:fs/promises';
 import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 
@@ -237,7 +237,7 @@ async function writeCanonical(path, value) {
     requireThat(await adoptTempOwned(temp), 'Unrecognized temporary file: ' + temp);
     await unlink(temp);
   }
-  // Create the file with its final mode so a crash after open leaves it readable.
+  // A restrictive umask must not leave the temporary file unreadable after a crash.
   const mask = process.umask(0o077);
   let file;
   try {
@@ -247,6 +247,8 @@ async function writeCanonical(path, value) {
     process.umask(mask);
   }
   try {
+    // Inherited default ACLs can still restrict the owner bits at creation.
+    fchmodSync(file, 0o600);
     writeFileSync(file, encode(value));
     fsyncSync(file);
   } finally {
