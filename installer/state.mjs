@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { closeSync, constants, fchmodSync, fsyncSync, openSync, writeFileSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { closeSync, constants, fchmodSync, fsyncSync, linkSync, openSync, unlinkSync, writeFileSync } from 'node:fs';
 import { chmod, lstat, mkdir, open, readdir, readFile, rename, rmdir, unlink } from 'node:fs/promises';
 import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 
@@ -237,18 +237,18 @@ async function writeCanonical(path, value) {
     requireThat(await adoptTempOwned(temp), 'Unrecognized temporary file: ' + temp);
     await unlink(temp);
   }
-  // A restrictive umask must not leave the temporary file unreadable after a crash.
-  const mask = process.umask(0o077);
-  let file;
+  // Publish the recovery temp only after normalizing its mode. A crash before
+  // then leaves an empty, uniquely named file that recovery does not consult.
+  const staging = temp + '.' + randomUUID();
+  const file = openSync(staging, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL |
+    constants.O_NOFOLLOW, 0o600);
   try {
-    file = openSync(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL |
-      constants.O_NOFOLLOW, 0o600);
-  } finally {
-    process.umask(mask);
-  }
-  try {
-    // Inherited default ACLs can still restrict the owner bits at creation.
-    fchmodSync(file, 0o600);
+    try {
+      fchmodSync(file, 0o600);
+      linkSync(staging, temp);
+    } finally {
+      unlinkSync(staging);
+    }
     writeFileSync(file, encode(value));
     fsyncSync(file);
   } finally {

@@ -617,7 +617,7 @@ test('interrupted adoption keeps the previous snapshot readable', async (t) => {
     import { syncBuiltinESMExports } from 'node:module';
     const openSync = fs.openSync;
     fs.openSync = (path, flags, mode) => {
-      if (String(path).includes('/snapshot.') && String(path).endsWith('.ks-kit-adopt.tmp')) {
+      if (String(path).includes('/snapshot.') && String(path).includes('.ks-kit-adopt.tmp.')) {
         process.kill(process.pid, 'SIGKILL');
       }
       return openSync(path, flags, mode);
@@ -761,7 +761,7 @@ test('interrupted adoption can resume after the receipt rewrite', async (t) => {
     import { syncBuiltinESMExports } from 'node:module';
     const openSync = fs.openSync;
     fs.openSync = (path, flags, mode) => {
-      if (String(path).endsWith('/.ks-kit-journal.json.ks-kit-adopt.tmp')) process.kill(process.pid, 'SIGKILL');
+      if (String(path).includes('/.ks-kit-journal.json.ks-kit-adopt.tmp.')) process.kill(process.pid, 'SIGKILL');
       return openSync(path, flags, mode);
     };
     syncBuiltinESMExports();
@@ -3786,16 +3786,11 @@ test('completed 0.1.0 adoption leaves an empty 0644 personal journal adopt tempo
   assert.equal((await stat(temp)).mode & 0o777, 0o644);
 });
 
-test('legacy adoption keeps private record modes under an inherited default ACL', async (t) => {
-  for (const interrupted of [false, true]) {
-    const { context, home, prepared, plan } = await fixture(t);
-    await applyPlan(context, await plan('install', null), prepared, () => {});
-    if (interrupted) crash(context, 'after-publication', 'reinstall');
-    await relocateToLegacyHome(home);
-    const acl = spawnSync('python3', ['-c', `
+function setDefaultAcl(home, ownerMode) {
+  return spawnSync('python3', ['-c', `
 import errno, os, struct, sys
-# Default ACL: owner r-x, group and other ---.
-entries = [(1, 5), (4, 0), (32, 0)]
+# Default ACL: owner mode supplied by the test, group and other ---.
+entries = [(1, int(sys.argv[2])), (4, 0), (32, 0)]
 value = struct.pack('<I', 2) + b''.join(struct.pack('<HHI', tag, mode, 0xffffffff) for tag, mode in entries)
 try:
     os.setxattr(sys.argv[1], 'system.posix_acl_default', value)
@@ -3803,7 +3798,16 @@ except OSError as error:
     if error.errno == errno.ENOTSUP:
         sys.exit(77)
     raise
-`, home], { encoding: 'utf8' });
+`, home, String(ownerMode)], { encoding: 'utf8' });
+}
+
+test('legacy adoption keeps private record modes under an inherited default ACL', async (t) => {
+  for (const interrupted of [false, true]) {
+    const { context, home, prepared, plan } = await fixture(t);
+    await applyPlan(context, await plan('install', null), prepared, () => {});
+    if (interrupted) crash(context, 'after-publication', 'reinstall');
+    await relocateToLegacyHome(home);
+    const acl = setDefaultAcl(home, 5);
     if (acl.status === 77) return t.skip('filesystem does not support POSIX default ACLs');
     assert.equal(acl.status, 0, acl.stderr || String(acl.error));
     if (interrupted) {
@@ -3833,12 +3837,17 @@ test('completed legacy adoption preserves private personal journal temporary fil
   }
 });
 
-test('legacy adoption can retry after opening a temporary file under a restrictive umask', async (t) => {
-  for (const interrupted of [false, true]) {
+test('legacy adoption can retry after opening a temporary file under a restrictive umask or ACL', async (t) => {
+  for (const [interrupted, aclMode] of [[false, null], [true, null], [false, 1], [true, 1]]) {
     const { context, home, prepared, plan } = await fixture(t);
     await applyPlan(context, await plan('install', null), prepared, () => {});
     if (interrupted) crash(context, 'after-publication', 'reinstall');
     await relocateToLegacyHome(home);
+    if (aclMode !== null) {
+      const acl = setDefaultAcl(home, aclMode);
+      if (acl.status === 77) return t.skip('filesystem does not support POSIX default ACLs');
+      assert.equal(acl.status, 0, acl.stderr || String(acl.error));
+    }
     const basename = interrupted ? '.ks-kit-journal.json' : '.ks-kit-adopt.pending';
     const temp = join(home, basename + '.ks-kit-adopt.tmp');
     const stop = spawnSync(process.execPath, ['--input-type=module', '-e', `
@@ -3847,16 +3856,23 @@ test('legacy adoption can retry after opening a temporary file under a restricti
       const openSync = fs.openSync;
       fs.openSync = function (path, ...args) {
         const file = openSync(path, ...args);
-        if (path === process.env.ADOPT_TEMP) process.kill(process.pid, 'SIGKILL');
+        if (typeof path === 'string' && path.startsWith(process.env.ADOPT_TEMP + '.')) {
+          process.kill(process.pid, 'SIGKILL');
+        }
         return file;
       };
       syncBuiltinESMExports();
-      process.umask(0o777);
+      process.umask(Number.parseInt(process.env.ADOPT_UMASK, 8));
       const { adoptLegacyHome } = await import(${JSON.stringify(new URL('../../installer/state.mjs', import.meta.url).href)});
       await adoptLegacyHome(process.env.HOME);
-    `], { env: { ...context.env, ADOPT_TEMP: temp }, encoding: 'utf8', timeout: 10000 });
+    `], { env: { ...context.env, ADOPT_TEMP: temp, ADOPT_UMASK: aclMode === null ? '0777' : '0022' }, encoding: 'utf8', timeout: 10000 });
     assert.equal(stop.signal, 'SIGKILL', stop.stderr);
-    assert.equal((await stat(temp)).size, 0);
+    await assert.rejects(stat(temp), { code: 'ENOENT' });
+    const staging = (await readdir(home)).filter((name) => name.startsWith(basename + '.ks-kit-adopt.tmp.'));
+    assert.equal(staging.length, 1);
+    const info = await stat(join(home, staging[0]));
+    assert.equal(info.size, 0);
+    assert.equal(info.mode & 0o777, 0);
     if (interrupted) await recover(context, await readRecovery(context));
     assert.equal((await readReceipt(context)).entries[0].source, 'ks-kit-bundled');
   }
