@@ -389,6 +389,7 @@ function incompleteAdoptTemp(bytes) {
 function incompletePendingTempOwned(bytes, txIds) {
   if (bytes.length === 0) return true;
   const text = bytes.toString('utf8');
+  if (!text.startsWith('{"schema":1')) return false;
   for (const txId of txIds) {
     const header = '{"schema":1,"txId":"' + txId + '"';
     if (header.startsWith(text) || text.startsWith(header + ',')) return true;
