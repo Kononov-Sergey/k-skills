@@ -341,21 +341,34 @@ function homeFromAdoptPath(path) {
   return index === -1 ? null : path.slice(0, index);
 }
 
-async function incompleteAdoptTemp(path) {
+const adoptTempLimit = 128 << 20;
+
+async function readAdoptTemp(path) {
+  let file;
   try {
-    const info = await lstat(path);
-    if (!info.isFile()) return false;
-    const bytes = await readFile(path);
-    if (bytes.length === 0) return true;
-    parseStrictJson(bytes, { canonical: false, maxBytes: 128 << 20 });
+    const stat = await lstat(path);
+    if (!stat.isFile()) return null;
+    file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const info = await file.stat();
+    if (!info.isFile() || info.dev !== stat.dev || info.ino !== stat.ino || info.size > adoptTempLimit) return null;
+    return { bytes: await file.readFile(), info };
+  } catch (error) {
+    if (['ENOENT', 'ELOOP', 'EACCES'].includes(error.code)) return null;
+    throw error;
+  } finally {
+    await file?.close();
+  }
+}
+
+function incompleteAdoptTemp(bytes) {
+  if (bytes.length === 0) return true;
+  try {
+    parseStrictJson(bytes, { canonical: false, maxBytes: adoptTempLimit });
     return false;
   } catch (error) {
-    if (error.code === 'ENOENT') return false;
-    if (error instanceof Conflict) {
-      const text = (await readFile(path)).toString('utf8').trimStart();
-      return text.startsWith('{') || text.startsWith('[');
-    }
-    throw error;
+    if (!(error instanceof Conflict)) throw error;
+    const text = bytes.toString('utf8').trimStart();
+    return text.startsWith('{') || text.startsWith('[');
   }
 }
 
@@ -370,28 +383,25 @@ function incompletePendingTempOwned(bytes) {
 }
 
 async function adoptTempOwned(path) {
+  const temp = await readAdoptTemp(path);
+  if (!temp) return false;
+  const { bytes, info } = temp;
   const home = homeFromAdoptPath(path);
   const journalTemp = path.endsWith('/.ks-kit-journal.json.ks-kit-adopt.tmp');
   if (journalTemp && !(await ownedJournalFile(join(home, '.ks-kit-journal.json'))) &&
     !(await ownedJournalFile(join(home, '.k-skills-journal.json')))) return false;
   try {
-    const value = parseStrictJson(await readFile(path), { canonical: true, maxBytes: 128 << 20 });
+    const value = parseStrictJson(bytes, { canonical: true, maxBytes: adoptTempLimit });
     if (!ownedAdoptTemp(path, value)) return false;
     return Boolean(home && (await currentAdoptionTxIds(home)).has(value.txId));
   } catch (error) {
-    if (error.code !== 'ENOENT' && !(error instanceof Conflict)) throw error;
+    if (!(error instanceof Conflict)) throw error;
   }
-  if (!(await incompleteAdoptTemp(path))) return false;
-  if (!incompletePendingTempOwned(await readFile(path))) return false;
-  if (journalTemp) {
-    const info = await lstat(path);
-    if (!info.isFile() || info.uid !== process.getuid() || ((info.mode & 0o7777) & ~0o700) !== 0) return false;
-  }
+  if (!incompleteAdoptTemp(bytes) || !incompletePendingTempOwned(bytes)) return false;
+  const privateFile = info.uid === process.getuid() && ((info.mode & 0o7777) & ~0o700) === 0;
+  if (journalTemp && !privateFile) return false;
   if (path.endsWith('/.ks-kit-adopt.pending.ks-kit-adopt.tmp') ||
-    path.endsWith('/ks-kit-adopt.pending.ks-kit-adopt.tmp')) {
-    const info = await lstat(path);
-    return info.isFile() && info.uid === process.getuid() && ((info.mode & 0o7777) & ~0o700) === 0;
-  }
+    path.endsWith('/ks-kit-adopt.pending.ks-kit-adopt.tmp')) return privateFile;
   const snapshotTemp = /\/snapshot\.([a-f0-9-]{36})\.json\.ks-kit-adopt\.tmp$/.exec(path);
   if (snapshotTemp && home && !(await currentAdoptionTxIds(home)).has(snapshotTemp[1])) return false;
   return Boolean(home && await ownedAdoptionPending(home));

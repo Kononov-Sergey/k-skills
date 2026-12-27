@@ -12,7 +12,7 @@
     "installer/pins.mjs": "40ce1a60732cadc316d0fa0cf6c2712b1b1e35236932881a8e12a79fd9972f8b",
     "installer/plan.mjs": "4cc8f6c2e0fb30780e915b0006f9fbe952e7fa16466378f8689d5e64bb85915a",
     "installer/release.mjs": "29ebaf8cd4d3f5211f1cffc9c08531fc23c2dddab1344b5d70859ea6090c23ae",
-    "installer/state.mjs": "03f9e4f30d25b2f5b2f69dfe083d0a39187b11e892211e844d8cbbb01d2b92cc",
+    "installer/state.mjs": "69f211fcedcd201470999af68d04e86091c595ae2e59acc14462a39553f7cd13",
     "installer/transaction.mjs": "2384bf1796ee3cd9b011ae02584cc37599ca0e092961a437c982d4a97d6ebe88",
     "installer/verify.mjs": "8b2dd001f4b8cab64765000413eade957938dc205afea81ee10fdff27291e4b8",
     "release/manifest.json": "c113fbea29122ecbe550319b116f704e5f70a77897142d36af6a9a84fd8ac2d9",

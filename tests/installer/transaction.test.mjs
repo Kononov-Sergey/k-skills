@@ -3881,6 +3881,42 @@ test('legacy adoption keeps private record modes under an inherited default ACL'
   }
 });
 
+test('legacy adoption preserves special files at pending and journal temporary paths', async (t) => {
+  for (const journal of [false, true]) {
+    for (const type of ['directory', 'fifo']) {
+      const { context, home, prepared, plan } = await fixture(t);
+      await applyPlan(context, await plan('install', null), prepared, () => {});
+      if (journal) crash(context, 'after-publication', 'reinstall');
+      await relocateToLegacyHome(home);
+      const basename = journal ? '.ks-kit-journal.json' : '.ks-kit-adopt.pending';
+      const temp = join(home, basename + '.ks-kit-adopt.tmp');
+      if (type === 'directory') {
+        await mkdir(temp);
+      } else {
+        const created = spawnSync('mkfifo', ['--', temp], { encoding: 'utf8' });
+        assert.equal(created.status, 0, created.stderr);
+      }
+      const before = await stat(temp);
+      const cli = new URL('../../installer/cli.mjs', import.meta.url).pathname;
+      const verified = spawnSync(process.execPath, [cli, 'verify'], {
+        env: context.env, encoding: 'utf8', timeout: 5000,
+      });
+      assert.ifError(verified.error);
+      assert.equal((await stat(temp)).ino, before.ino);
+      if (journal) {
+        assert.equal(verified.status, 1, verified.stderr);
+        assert.match(verified.stderr, /Unrecognized temporary file/);
+        await assert.rejects(stat(join(home, '.ks-kit')), { code: 'ENOENT' });
+        await rm(temp, { recursive: true });
+        await recover(context, await readRecovery(context));
+      } else {
+        assert.equal(verified.status, 0, verified.stderr);
+      }
+      assert.equal((await readReceipt(context)).entries[0].source, 'ks-kit-bundled');
+    }
+  }
+});
+
 test('completed legacy adoption preserves private personal journal temporary files', async (t) => {
   for (const contents of ['', '{"draft":true}', '{"schema":1,"txId":']) {
     const { context, home, prepared, plan } = await fixture(t);
