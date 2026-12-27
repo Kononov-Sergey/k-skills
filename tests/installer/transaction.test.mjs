@@ -3881,6 +3881,44 @@ test('legacy adoption keeps private record modes under an inherited default ACL'
   }
 });
 
+test('legacy verification reports special files at current record paths without blocking', async (t) => {
+  for (const journal of [false, true]) {
+    const { context, home, prepared, plan } = await fixture(t);
+    await applyPlan(context, await plan('install', null), prepared, () => {});
+    await relocateToLegacyHome(home);
+    const paths = statePaths(home);
+    if (!journal) await mkdir(paths.state, { recursive: true, mode: 0o700 });
+    const path = journal ? paths.journal : paths.receipt;
+    const created = spawnSync('mkfifo', ['--', path], { encoding: 'utf8' });
+    assert.equal(created.status, 0, created.stderr);
+    const before = await stat(path);
+    const cli = new URL('../../installer/cli.mjs', import.meta.url).pathname;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const result = spawnSync(process.execPath, [cli, 'verify'], {
+        env: context.env, encoding: 'utf8', timeout: 5000,
+      });
+      assert.ifError(result.error);
+      assert.equal(result.status, 1, result.stderr);
+      assert.match(result.stderr, /ordinary file/);
+    }
+    assert.equal((await stat(path)).ino, before.ino);
+    assert.ok((await stat(join(home, '.k-skills/state/receipt.json'))).isFile());
+  }
+});
+
+test('legacy adoption preserves a truncated pending draft with an invalid transaction ID', async (t) => {
+  const { context, home, prepared, plan } = await fixture(t);
+  await applyPlan(context, await plan('install', null), prepared, () => {});
+  await relocateToLegacyHome(home);
+  const temp = join(home, '.ks-kit-adopt.pending.ks-kit-adopt.tmp');
+  const draft = '{"schema":1,"txId":"local draft; do not delete"';
+  await writeFile(temp, draft, { mode: 0o600 });
+  const before = await stat(temp);
+  assert.equal((await readReceipt(context)).entries[0].source, 'ks-kit-bundled');
+  assert.equal(await readFile(temp, 'utf8'), draft);
+  assert.equal((await stat(temp)).ino, before.ino);
+});
+
 test('legacy adoption preserves special files at pending and journal temporary paths', async (t) => {
   for (const journal of [false, true]) {
     for (const type of ['directory', 'fifo']) {

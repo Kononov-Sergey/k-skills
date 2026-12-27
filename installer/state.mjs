@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, constants, fchmodSync, fsyncSync, linkSync, openSync, unlinkSync, writeFileSync } from 'node:fs';
-import { chmod, lstat, mkdir, open, readdir, readFile, rename, rm, rmdir, unlink } from 'node:fs/promises';
+import { chmod, lstat, mkdir, open, readdir, rename, rm, rmdir, unlink } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 
 export const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -125,6 +125,18 @@ export async function inspectPathChain(path, boundary, { directory = false } = {
   return lstat('/');
 }
 
+async function readExact(file, size, path) {
+  const buffer = Buffer.alloc(size + 1);
+  let offset = 0;
+  while (offset < buffer.length) {
+    const { bytesRead } = await file.read(buffer, offset, buffer.length - offset, offset);
+    if (bytesRead === 0) break;
+    offset += bytesRead;
+  }
+  requireThat(offset === size, 'File size changed: ' + path);
+  return buffer.subarray(0, offset);
+}
+
 export async function readOrdinary(path, root, limit, mode) {
   const stat = await inspectPathChain(path, root);
   if (!stat) return null;
@@ -135,15 +147,7 @@ export async function readOrdinary(path, root, limit, mode) {
       current.dev === stat.dev && current.size <= limit &&
       (mode === undefined || ((current.mode & 0o7777) === mode && current.uid === process.getuid())),
     'Unsafe file or file exceeds limit: ' + path);
-    const buffer = Buffer.alloc(current.size + 1);
-    let offset = 0;
-    while (offset < buffer.length) {
-      const { bytesRead } = await file.read(buffer, offset, buffer.length - offset, offset);
-      if (bytesRead === 0) break;
-      offset += bytesRead;
-    }
-    requireThat(offset === current.size, 'File size changed: ' + path);
-    return { bytes: buffer.subarray(0, offset), mode: current.mode & 0o7777 };
+    return { bytes: await readExact(file, current.size, path), mode: current.mode & 0o7777 };
   } finally {
     await file.close();
   }
@@ -228,7 +232,7 @@ function recomputeAffectedDirs(home, data) {
 }
 
 async function readCanonical(path, maxBytes) {
-  return parseStrictJson(await readFile(path), { canonical: true, maxBytes });
+  return parseStrictJson(await readStateFile(path, maxBytes), { canonical: true, maxBytes });
 }
 
 async function writeCanonical(path, value) {
@@ -343,20 +347,30 @@ function homeFromAdoptPath(path) {
 
 const adoptTempLimit = 128 << 20;
 
-async function readAdoptTemp(path) {
-  let file;
+async function readStateRecord(path, limit) {
+  const stat = await lstat(path);
+  requireThat(stat.isFile(), 'Expected an ordinary file: ' + path);
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
-    const stat = await lstat(path);
-    if (!stat.isFile()) return null;
-    file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     const info = await file.stat();
-    if (!info.isFile() || info.dev !== stat.dev || info.ino !== stat.ino || info.size > adoptTempLimit) return null;
-    return { bytes: await file.readFile(), info };
-  } catch (error) {
-    if (['ENOENT', 'ELOOP', 'EACCES'].includes(error.code)) return null;
-    throw error;
+    requireThat(info.isFile() && info.dev === stat.dev && info.ino === stat.ino && info.size <= limit,
+      'Unsafe file or file exceeds limit: ' + path);
+    return { bytes: await readExact(file, info.size, path), info };
   } finally {
-    await file?.close();
+    await file.close();
+  }
+}
+
+async function readStateFile(path, limit = adoptTempLimit) {
+  return (await readStateRecord(path, limit)).bytes;
+}
+
+async function readAdoptTemp(path) {
+  try {
+    return await readStateRecord(path, adoptTempLimit);
+  } catch (error) {
+    if (error instanceof Conflict || ['ENOENT', 'ELOOP', 'EACCES'].includes(error.code)) return null;
+    throw error;
   }
 }
 
@@ -372,14 +386,14 @@ function incompleteAdoptTemp(bytes) {
   }
 }
 
-function incompletePendingTempOwned(bytes) {
+function incompletePendingTempOwned(bytes, txIds) {
   if (bytes.length === 0) return true;
-  const text = bytes.toString('utf8').trimStart();
-  const prefix = '{"schema":1';
-  if (text === prefix) return true;
-  if (!text.startsWith(prefix + ',')) return false;
-  const rest = text.slice(prefix.length + 1);
-  return rest === '' || '"txId"'.startsWith(rest) || rest.startsWith('"txId":');
+  const text = bytes.toString('utf8');
+  for (const txId of txIds) {
+    const header = '{"schema":1,"txId":"' + txId + '"';
+    if (header.startsWith(text) || text.startsWith(header + ',')) return true;
+  }
+  return false;
 }
 
 async function adoptTempOwned(path) {
@@ -397,7 +411,8 @@ async function adoptTempOwned(path) {
   } catch (error) {
     if (!(error instanceof Conflict)) throw error;
   }
-  if (!incompleteAdoptTemp(bytes) || !incompletePendingTempOwned(bytes)) return false;
+  if (!incompleteAdoptTemp(bytes) || !home ||
+    !incompletePendingTempOwned(bytes, await currentAdoptionTxIds(home))) return false;
   const privateFile = info.uid === process.getuid() && ((info.mode & 0o7777) & ~0o700) === 0;
   if (journalTemp && !privateFile) return false;
   if (path.endsWith('/.ks-kit-adopt.pending.ks-kit-adopt.tmp') ||
@@ -467,12 +482,12 @@ async function leftoverInstallerTemp(home, dir, name) {
   if (match[2] && !(await hashedTempMatchesHome(home, match[1], match[2]))) return false;
   let value;
   try {
-    value = parseStrictJson(await readFile(join(dir, name)), { canonical: true, maxBytes: 128 << 20 });
+    value = parseStrictJson(await readStateFile(join(dir, name), 128 << 20), { canonical: true, maxBytes: 128 << 20 });
   } catch (error) {
     if (error.code === 'ENOENT') return false;
     let bytes;
     try {
-      bytes = await readFile(join(dir, name));
+      bytes = await readStateFile(join(dir, name));
     } catch (readError) {
       if (readError.code === 'ENOENT') return false;
       if (match[2]) return true;
@@ -482,7 +497,7 @@ async function leftoverInstallerTemp(home, dir, name) {
       const text = bytes.toString('utf8').trimStart();
       return bytes.length === 0 || text.startsWith('{') || text.startsWith('[');
     }
-    if (!incompletePendingTempOwned(bytes)) return false;
+    if (!incompletePendingTempOwned(bytes, [match[1]])) return false;
     return true;
   }
   if (!match[2] || installerJournalShape(value)) {
@@ -593,7 +608,7 @@ async function snapshotHashes(home) {
   for (const name of await readdir(paths.state)) {
     if (!name.startsWith('snapshot.') || !name.endsWith('.json')) continue;
     hashes.set(name.slice('snapshot.'.length, -'.json'.length),
-      digest(await readFile(join(paths.state, name))));
+      digest(await readStateFile(join(paths.state, name))));
   }
   return hashes;
 }
@@ -725,7 +740,7 @@ async function assertLegacySnapshotHashes(home) {
         'Missing or damaged snapshot');
       remember(receipt.txId, receipt.snapshotHash, true);
       if (hasLegacyMarkers(home, await readCanonical(snapshotPath, 128 << 20))) {
-        requireThat(receipt.snapshotHash === digest(await readFile(snapshotPath)),
+        requireThat(receipt.snapshotHash === digest(await readStateFile(snapshotPath)),
           'Missing or damaged snapshot');
       }
     } else {
@@ -742,14 +757,14 @@ async function assertLegacySnapshotHashes(home) {
     const currentSnapshot = join(state, 'snapshot.' + journal.txId + '.json');
     if (await pathExists(currentSnapshot) &&
       hasLegacyMarkers(home, await readCanonical(currentSnapshot, 128 << 20))) {
-      requireThat(journal.snapshotHash === digest(await readFile(currentSnapshot)),
+      requireThat(journal.snapshotHash === digest(await readStateFile(currentSnapshot)),
         'Missing or damaged snapshot');
     }
     if (journal.before) {
       const previousSnapshot = join(state, 'snapshot.' + journal.before.txId + '.json');
       if (await pathExists(previousSnapshot) &&
         hasLegacyMarkers(home, await readCanonical(previousSnapshot, 128 << 20))) {
-        requireThat(journal.before.snapshotHash === digest(await readFile(previousSnapshot)),
+        requireThat(journal.before.snapshotHash === digest(await readStateFile(previousSnapshot)),
           'Missing or damaged snapshot');
       }
     }
@@ -781,11 +796,11 @@ async function assertLegacySnapshotHashes(home) {
     const txId = name.slice('snapshot.'.length, -'.json'.length);
     const expected = recorded.get(txId);
     if (!expected?.size) continue;
-    requireThat(expected.has(digest(await readFile(snapshotPath))), 'Missing or damaged snapshot');
+    requireThat(expected.has(digest(await readStateFile(snapshotPath))), 'Missing or damaged snapshot');
     if (snapshot.before) {
       const previous = join(state, 'snapshot.' + snapshot.before.txId + '.json');
       if (await pathExists(previous)) {
-        requireThat(snapshot.before.snapshotHash === digest(await readFile(previous)),
+        requireThat(snapshot.before.snapshotHash === digest(await readStateFile(previous)),
           'Missing or damaged snapshot');
       }
     }
@@ -845,7 +860,7 @@ async function currentAdoptionSnapshotHash(home, txId) {
     }
   }
   for (const path of [statePaths(home).snapshot(txId), join(home, '.k-skills/state/snapshot.' + txId + '.json')]) {
-    if (await pathExists(path)) return digest(await readFile(path));
+    if (await pathExists(path)) return digest(await readStateFile(path));
   }
   return null;
 }
@@ -949,7 +964,7 @@ async function staleAdoptionHashes(home) {
   const paths = statePaths(home);
   const snapshotHash = async (txId) => {
     const snapshot = paths.snapshot(txId);
-    return txId && await pathExists(snapshot) ? digest(await readFile(snapshot)) : null;
+    return txId && await pathExists(snapshot) ? digest(await readStateFile(snapshot)) : null;
   };
   if (await pathExists(paths.receipt) && await pathExists(paths.state)) {
     const receipt = await readCanonical(paths.receipt, 16 << 20);
@@ -1053,7 +1068,7 @@ async function assertResumeLegacySnapshotBytes(home) {
       if (!hasLegacyMarkers(home, snapshot)) continue;
       const expected = recorded.get(snapshot.txId);
       if (!expected?.size) continue;
-      requireThat(expected.has(digest(await readFile(snapshotPath))), 'Missing or damaged snapshot');
+      requireThat(expected.has(digest(await readStateFile(snapshotPath))), 'Missing or damaged snapshot');
     }
   }
 }
@@ -1076,7 +1091,7 @@ async function assertRewrittenSnapshotHash(home) {
     }
     if (hasLegacyMarkers(home, snapshot)) continue;
     const accepted = new Set([hash, pending.refreshed?.[txId]].filter(Boolean));
-    requireThat(accepted.has(digest(await readFile(snapshotPath))), 'Missing or damaged snapshot');
+    requireThat(accepted.has(digest(await readStateFile(snapshotPath))), 'Missing or damaged snapshot');
   }
 }
 
@@ -1178,7 +1193,7 @@ function installerReceiptShape(value) {
 
 async function ownedJournalFile(path) {
   try {
-    const value = parseStrictJson(await readFile(path), { canonical: true, maxBytes: 64 << 20 });
+    const value = parseStrictJson(await readStateFile(path, 64 << 20), { canonical: true, maxBytes: 64 << 20 });
     return installerJournalShape(value) && journalBelongsToHome(dirname(path), value);
   } catch (error) {
     if (error.code !== 'ENOENT' && !(error instanceof Conflict)) throw error;
@@ -1195,7 +1210,7 @@ export async function journalIsActive(home) {
 
 async function readableJson(path, maxBytes) {
   try {
-    parseStrictJson(await readFile(path), { canonical: false, maxBytes });
+    parseStrictJson(await readStateFile(path, maxBytes), { canonical: false, maxBytes });
     return true;
   } catch (error) {
     if (error.code !== 'ENOENT' && !(error instanceof Conflict)) throw error;
@@ -1205,7 +1220,7 @@ async function readableJson(path, maxBytes) {
 
 async function readableCanonical(path, maxBytes) {
   try {
-    parseStrictJson(await readFile(path), { canonical: true, maxBytes });
+    parseStrictJson(await readStateFile(path, maxBytes), { canonical: true, maxBytes });
     return true;
   } catch (error) {
     if (error.code !== 'ENOENT' && !(error instanceof Conflict)) throw error;
@@ -1215,7 +1230,7 @@ async function readableCanonical(path, maxBytes) {
 
 async function installerReceiptFile(path) {
   try {
-    const value = parseStrictJson(await readFile(path), { canonical: true, maxBytes: 16 << 20 });
+    const value = parseStrictJson(await readStateFile(path, 16 << 20), { canonical: true, maxBytes: 16 << 20 });
     return installerReceiptShape(value);
   } catch (error) {
     if (error.code !== 'ENOENT' && !(error instanceof Conflict)) throw error;
@@ -1227,7 +1242,7 @@ async function refuseNoncanonicalInstallerRecord(path, maxBytes, shaped) {
   if (!(await pathExists(path)) || await readableCanonical(path, maxBytes)) return;
   let value;
   try {
-    value = parseStrictJson(await readFile(path), { canonical: false, maxBytes });
+    value = parseStrictJson(await readStateFile(path, maxBytes), { canonical: false, maxBytes });
   } catch (error) {
     if (error.code !== 'ENOENT' && !(error instanceof Conflict)) throw error;
     return;
@@ -1260,7 +1275,7 @@ async function refuseDamagedLegacyRecords(home) {
     if (!(await pathExists(journalPath)) || await ownedJournalFile(journalPath)) continue;
     let value;
     try {
-      value = parseStrictJson(await readFile(journalPath), { canonical: false, maxBytes: 64 << 20 });
+      value = parseStrictJson(await readStateFile(journalPath, 64 << 20), { canonical: false, maxBytes: 64 << 20 });
     } catch (error) {
       if (error.code !== 'ENOENT' && !(error instanceof Conflict)) throw error;
       continue;
@@ -1358,7 +1373,7 @@ async function refuseUnsafeInstallerRecord(path, maxBytes, shaped, options) {
   if (!(await pathExists(path))) return;
   let value;
   try {
-    value = parseStrictJson(await readFile(path), { canonical: true, maxBytes });
+    value = parseStrictJson(await readStateFile(path, maxBytes), { canonical: true, maxBytes });
   } catch (error) {
     if (error.code !== 'ENOENT' && !(error instanceof Conflict)) throw error;
     return;
@@ -1521,7 +1536,7 @@ async function damagedReferencedSnapshot(dir) {
 
 async function installerSnapshotFile(path, name) {
   try {
-    const value = parseStrictJson(await readFile(path), { canonical: true, maxBytes: 128 << 20 });
+    const value = parseStrictJson(await readStateFile(path, 128 << 20), { canonical: true, maxBytes: 128 << 20 });
     const txId = name.slice('snapshot.'.length, name.indexOf('.json'));
     return value?.schema === 1 && value.txId === txId && Array.isArray(value.operations) &&
       Array.isArray(value.after) && value.blobs !== null && typeof value.blobs === 'object' &&
@@ -1693,7 +1708,7 @@ async function rewriteLegacyState(home) {
       const snapshotPath = paths.snapshot(receipt.txId);
       const pending = await readAdoptionPending(home);
       if (pending?.snapshotHash && await pathExists(snapshotPath) &&
-        receipt.snapshotHash !== digest(await readFile(snapshotPath))) {
+        receipt.snapshotHash !== digest(await readStateFile(snapshotPath))) {
         const accepted = new Set([pending.snapshotHash, pending.rewrittenHash,
           pending.rewritten?.[receipt.txId], pending.refreshed?.[receipt.txId]].filter(Boolean));
         requireThat(accepted.has(receipt.snapshotHash), 'Missing or damaged snapshot');
@@ -1715,14 +1730,14 @@ async function rewriteLegacyState(home) {
     if (resume) {
       const pending = await readAdoptionPending(home);
       if (pending?.journalHash && await pathExists(paths.snapshot(journal.txId)) &&
-        journal.snapshotHash !== digest(await readFile(paths.snapshot(journal.txId)))) {
+        journal.snapshotHash !== digest(await readStateFile(paths.snapshot(journal.txId)))) {
         const accepted = new Set([pending.journalHash, pending.rewritten?.[journal.txId],
           pending.refreshed?.[journal.txId]].filter(Boolean));
         requireThat(accepted.has(journal.snapshotHash), 'Missing or damaged snapshot');
       }
       if (pending?.journalBeforeHash && journal.before &&
         await pathExists(paths.snapshot(journal.before.txId)) &&
-        journal.before.snapshotHash !== digest(await readFile(paths.snapshot(journal.before.txId)))) {
+        journal.before.snapshotHash !== digest(await readStateFile(paths.snapshot(journal.before.txId)))) {
         const accepted = new Set([pending.journalBeforeHash, pending.rewritten?.[journal.before.txId],
           pending.refreshed?.[journal.before.txId]].filter(Boolean));
         requireThat(accepted.has(journal.before.snapshotHash), 'Missing or damaged snapshot');
@@ -2038,7 +2053,7 @@ export async function removeOwnedPublicationTemp(home, path, txId) {
   if (!(await pathExists(path))) return;
   let value;
   try {
-    value = parseStrictJson(await readFile(path), { canonical: true, maxBytes: 64 << 20 });
+    value = parseStrictJson(await readStateFile(path, 64 << 20), { canonical: true, maxBytes: 64 << 20 });
   } catch (error) {
     if (error.code === 'ENOENT' || error instanceof Conflict) return;
     throw error;
