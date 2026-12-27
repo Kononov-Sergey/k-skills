@@ -3801,6 +3801,63 @@ except OSError as error:
 `, home, String(ownerMode)], { encoding: 'utf8' });
 }
 
+test('legacy adoption can retry after directory staging is interrupted under a default ACL', async (t) => {
+  for (const [interrupted, directory, fallback] of [
+    [false, '.ks-kit', false], [false, 'state', false],
+    [true, '.ks-kit', false], [true, 'state', false], [false, 'state', true],
+  ]) {
+    const { context, home, prepared, plan } = await fixture(t);
+    await applyPlan(context, await plan('install', null), prepared, () => {});
+    if (interrupted) crash(context, 'after-publication', 'reinstall');
+    await relocateToLegacyHome(home);
+    if (fallback) {
+      await writeFile(join(home, '.ks-kit-adopt.pending'), 'personal HOME marker');
+      await writeFile(join(home, '.k-skills/state/ks-kit-adopt.pending'), 'personal state marker');
+    }
+    const acl = setDefaultAcl(home, 1);
+    if (acl.status === 77) return t.skip('filesystem does not support POSIX default ACLs');
+    assert.equal(acl.status, 0, acl.stderr || String(acl.error));
+    const prefix = '.ks-kit-adopt-dir.' + directory + '.';
+    const stop = spawnSync(process.execPath, ['--input-type=module', '-e', `
+      import fs from 'node:fs/promises';
+      import { syncBuiltinESMExports } from 'node:module';
+      const mkdir = fs.mkdir;
+      fs.mkdir = async function (path, ...args) {
+        const result = await mkdir(path, ...args);
+        if (typeof path === 'string' && path.startsWith(process.env.STAGING_PREFIX)) {
+          process.kill(process.pid, 'SIGKILL');
+        }
+        return result;
+      };
+      syncBuiltinESMExports();
+      const { adoptLegacyHome } = await import(${JSON.stringify(new URL('../../installer/state.mjs', import.meta.url).href)});
+      await adoptLegacyHome(process.env.HOME);
+    `], { env: { ...context.env, STAGING_PREFIX: join(home, prefix) }, encoding: 'utf8', timeout: 10000 });
+    assert.equal(stop.signal, 'SIGKILL', stop.stderr);
+    const staging = (await readdir(home)).filter((name) => name.startsWith(prefix));
+    assert.equal(staging.length, 1);
+    const abandoned = join(home, staging[0]);
+    assert.equal((await stat(abandoned)).mode & 0o777, 0o100);
+    const target = directory === '.ks-kit' ? join(home, directory) : statePaths(home).state;
+    await assert.rejects(stat(target), { code: 'ENOENT' });
+    try {
+      if (interrupted) await recover(context, await readRecovery(context));
+      assert.equal((await readReceipt(context)).entries[0].source, 'ks-kit-bundled');
+    } finally {
+      for (const name of await readdir(home)) {
+        if (name.startsWith('.ks-kit-adopt-dir.')) await chmod(join(home, name), 0o700);
+      }
+    }
+    for (const path of [join(home, '.ks-kit'), statePaths(home).state]) {
+      assert.equal((await stat(path)).mode & 0o777, 0o700);
+    }
+    if (fallback) {
+      assert.equal(await readFile(join(home, '.ks-kit-adopt.pending'), 'utf8'), 'personal HOME marker');
+      assert.equal(await readFile(join(home, '.k-skills/state/ks-kit-adopt.pending'), 'utf8'), 'personal state marker');
+    }
+  }
+});
+
 test('legacy adoption keeps private record modes under an inherited default ACL', async (t) => {
   for (const interrupted of [false, true]) {
     const { context, home, prepared, plan } = await fixture(t);

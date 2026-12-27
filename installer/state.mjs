@@ -1,8 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, constants, fchmodSync, fsyncSync, linkSync, openSync, unlinkSync, writeFileSync } from 'node:fs';
-import { chmod, lstat, mkdir, open, readdir, readFile, rename, rmdir, unlink } from 'node:fs/promises';
-import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
+import { chmod, lstat, mkdir, open, readdir, readFile, rename, rm, rmdir, unlink } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 
 export const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 export const encode = (value) => Buffer.from(JSON.stringify(value) + '\n');
@@ -1097,8 +1097,17 @@ async function writeAdoptionPending(home) {
     return;
   }
   if (!(await pendingDestinationFree(adoptionPendingPath(home)))) {
-    await ensureDir(join(home, '.ks-kit'));
-    await ensureDir(statePaths(home).state);
+    const current = join(home, '.ks-kit');
+    if (!(await pathExists(current))) {
+      // Make the fallback marker visible together with its new service directory.
+      await ensureDir(home, current, async (staging) => {
+        const state = join(staging, 'state');
+        await ensureDir(home, state);
+        await writeCanonical(stateAdoptionPendingPath(state), pending);
+      });
+      return;
+    }
+    await ensureDir(home, statePaths(home).state);
     const path = stateAdoptionPendingPath(statePaths(home).state);
     if (await pendingDestinationFree(path)) await writeCanonical(path, pending);
   }
@@ -1600,10 +1609,10 @@ async function ownedStateName(home, dir, name) {
   return legacyName !== name && await ownedLegacyTemp(home, dir, legacyName);
 }
 
-async function moveOwnedEntries(from, to, owned, keepEmpty = false) {
+async function moveOwnedEntries(home, from, to, owned, keepEmpty = false) {
   if (!(await pathExists(from))) return false;
-  await ensureDir(dirname(to));
-  await ensureDir(to);
+  await ensureDir(home, dirname(to));
+  await ensureDir(home, to);
   let moved = false;
   for (const name of await readdir(from)) {
     if (!(await owned(name))) continue;
@@ -1742,15 +1751,24 @@ async function rewriteLegacyState(home) {
   return changed || resume;
 }
 
-async function ensureDir(path) {
+async function ensureDir(home, path, prepare) {
   if (await pathExists(path)) return;
-  const mask = process.umask(0o077);
+  // Stage under HOME so an abandoned directory cannot obstruct service state.
+  const staging = join(home, '.ks-kit-adopt-dir.' + basename(path) + '.' + randomUUID());
+  await mkdir(staging, { mode: 0o700 });
   try {
-    await mkdir(path, { mode: 0o700 });
+    await chmod(staging, 0o700);
+    if (prepare) await prepare(staging);
+    requireThat((await lstat(staging)).dev === (await lstat(dirname(path))).dev,
+      'Cannot publish adoption directory across filesystems: ' + path);
+    const result = spawnSync('mv', ['--no-clobber', '--no-target-directory', '--', staging, path],
+      { encoding: 'utf8' });
+    if (result.error) throw result.error;
+    requireThat(result.status === 0 && !(await pathExists(staging)),
+      'Cannot publish adoption directory: ' + path);
   } finally {
-    process.umask(mask);
+    await rm(staging, { recursive: true, force: true });
   }
-  if (((await lstat(path)).mode & 0o7777) !== 0o700) await chmod(path, 0o700);
 }
 
 async function interruptedServiceDir(path) {
@@ -1773,7 +1791,7 @@ async function moveIfPresent(from, to) {
   const parent = dirname(to);
   requireThat(!(await pathExists(to)) && await adoptionParentReady(parent),
     'Найдены одновременно ~/.k-skills и ~/.ks-kit');
-  await ensureDir(parent);
+  await ensureDir(dirname(parent), parent);
   await rename(from, to);
   return true;
 }
@@ -1989,10 +2007,10 @@ export async function adoptLegacyHome(home, selectedRoots = []) {
   }
   await renameLegacyTemps(home, home);
   const movedState = legacyInstall && (await ownedLegacyState(home) || await ownedLegacyTemps(home)) ?
-    await moveOwnedEntries(legacyState, currentState, (name) => ownedStateName(home, legacyState, name),
+    await moveOwnedEntries(home, legacyState, currentState, (name) => ownedStateName(home, legacyState, name),
       !(await installerCreatedServiceDir(home, legacyState))) : false;
   const movedTemplates = moveTemplates ?
-    await moveOwnedEntries(legacyTemplates, currentTemplates, (name) => ownedTemplates.has(name),
+    await moveOwnedEntries(home, legacyTemplates, currentTemplates, (name) => ownedTemplates.has(name),
       !(await installerCreatedServiceDir(home, legacyTemplates))) : false;
   if (await adoptionPendingExists(home)) await removeAdoptTemps(home);
   const changed = await rewriteLegacyState(home);
