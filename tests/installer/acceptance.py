@@ -113,9 +113,10 @@ class Archives(unittest.TestCase):
             shutil.copytree(build.ROOT / directory, source / directory,
                             ignore=shutil.ignore_patterns("node_modules", "__pycache__"))
         shutil.copyfile(build.ROOT / "LICENSE", source / "LICENSE")
+        shutil.copyfile(build.ROOT / "README.md", source / "README.md")
         package_path = source / "release/package.json"
         package = json.loads(package_path.read_bytes())
-        package["version"] = "0.1.2"
+        package["version"] = "0.1.3"
         package_path.write_text(json.dumps(package))
         cls.originals = cls.work / "originals"
         obsidian = cls.originals / "obsidian-cli"
@@ -129,12 +130,12 @@ class Archives(unittest.TestCase):
         catalog = json.loads(catalog_path.read_bytes())
         manifest_path = source / "release/manifest.json"
         manifest = json.loads(manifest_path.read_bytes())
-        manifest["release"] = "0.1.2"
-        next(item for item in manifest["sources"] if item["id"] == "ks-kit-bundled")["version"] = "0.1.2"
+        manifest["release"] = "0.1.3"
+        next(item for item in manifest["sources"] if item["id"] == "ks-kit-bundled")["version"] = "0.1.3"
         for item in manifest["components"]:
-            item["version"] = "0.1.2"
+            item["version"] = "0.1.3"
             for dep in item["requires"]:
-                dep["version"] = "0.1.2"
+                dep["version"] = "0.1.3"
         component = next(entry for entry in manifest["components"] if entry["id"] == "obsidian-cli")
         for file in component["files"]:
             body = (obsidian / file["path"]).read_bytes()
@@ -163,7 +164,7 @@ class Archives(unittest.TestCase):
         catalog_path.write_text(json.dumps(catalog))
         manifest_path.write_text(json.dumps(manifest))
         cls.archives = []
-        for project, version in ((build.ROOT, "0.1.1"), (source, "0.1.2")):
+        for project, version in ((build.ROOT, "0.1.2"), (source, "0.1.3")):
             out = cls.work / ("preview-" + version)
             with patch.object(build, "RELEASE_VERSION", version):
                 if project == source:
@@ -285,11 +286,11 @@ class Archives(unittest.TestCase):
         self.assertEqual(receipt.read_bytes(), current_receipt)
         wizard(v3, 2, choice)
         installed = {entry["id"]: entry["release"] for entry in json.loads(receipt.read_bytes())["entries"]}
-        self.assertEqual(installed, {"babysit-pr": "0.1.2", "architecture-patterns": "0.1.1"})
+        self.assertEqual(installed, {"babysit-pr": "0.1.3", "architecture-patterns": "0.1.2"})
         wizard(v2, 2, choice, downgrade=True)
         wizard(v2, 7)
         installed = {entry["id"]: entry["release"] for entry in json.loads(receipt.read_bytes())["entries"]}
-        self.assertEqual(installed, {"babysit-pr": "0.1.2", "architecture-patterns": "0.1.1"})
+        self.assertEqual(installed, {"babysit-pr": "0.1.3", "architecture-patterns": "0.1.2"})
         script.unlink()
         self.assertEqual(run(v3, "verify").returncode, 1)
         wizard(v3, 5, choice)
@@ -322,11 +323,11 @@ class Archives(unittest.TestCase):
             self.assertEqual(run(v3, "verify").returncode, 0)
 
         wizard(v2, 1, ("antigravity / user / using-agent-skills",))
-        check_workflow("0.1.1")
-        wizard(v3, 2, ("antigravity / user / preferred-models",))
         check_workflow("0.1.2")
+        wizard(v3, 2, ("antigravity / user / preferred-models",))
+        check_workflow("0.1.3")
         wizard(v3, 7)
-        check_workflow("0.1.1")
+        check_workflow("0.1.2")
 
         workspace = home / "workspace"
         workspace.mkdir()
