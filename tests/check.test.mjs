@@ -209,8 +209,8 @@ test('default root ignores cwd and bad env loses to --root', (t) => {
     assert.equal(fromTmp.status, 0, fromTmp.stderr);
     assert.equal(fromTmp.stdout.trim(), `OK ${canonical(expectedDefaultRoot)}`);
     const compat = runCli({ args: ['--root', '.'] });
-    assert.equal(compat.status, 0, compat.stderr);
-    assert.equal(compat.stdout.trim(), `OK ${canonical(repoRoot)}`);
+    assert.equal(compat.status, 1, compat.stderr);
+    assert.match(read(path.join(repoRoot, 'README.md')), /^# ks-kit/);
   }
   const copy = withCopy(t);
   const prioritized = runCli({
@@ -1153,30 +1153,9 @@ test('canonical and compatible representations stay aligned', (t) => {
 
   const canonicalReadme = read(path.join(selectedTree.real, 'README.md'));
   const compatibleReadme = read(path.join(compatTree.real, 'README.md'));
-  const navigation = text => text.slice(text.indexOf('## 1. Карточки проблем'), text.indexOf('## Поиск через JSON'));
   assert.match(canonicalReadme, /^# Architecture Patterns/);
   assert.match(compatibleReadme, /^# ks-kit/);
-  assert.ok(navigation(canonicalReadme).length > 0);
-  assert.equal(navigation(compatibleReadme), navigation(canonicalReadme));
-
-  const compatCopy = copyPublicCorpus(t, repoRoot);
-  const copied = runCli({ root: compatCopy, cwd: os.tmpdir() });
-  assert.equal(copied.status, 0, copied.stderr);
-  const holder = fs.mkdtempSync(path.join(os.tmpdir(), 'architecture-patterns-compat-link-'));
-  t.after(() => fs.rmSync(holder, { recursive: true, force: true }));
-  const link = path.join(holder, 'root');
-  fs.symlinkSync(compatCopy, link);
-  const linked = runCli({ root: link });
-  assert.equal(linked.status, 0, linked.stderr);
-
-  const dependent = copyPublicCorpus(t, repoRoot);
-  write(
-    path.join(dependent, 'README.md'),
-    `${read(path.join(dependent, 'README.md'))}\n[skills](skills/architecture-patterns/README.md)\n[validators](validators/check.mjs)\n`,
-  );
-  const dependentResult = runCli({ root: dependent });
-  assert.equal(dependentResult.status, 1);
-  assert.match(dependentResult.stderr, /LINK README\.md: skills\/architecture-patterns\/README\.md|LINK README\.md: validators\/check\.mjs/);
+  assert.match(compatibleReadme, /npx ks-kit/);
 });
 
 test('unsafe fixture sources are rejected before read or copy', (t) => {

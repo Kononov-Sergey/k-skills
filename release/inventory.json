@@ -1,6 +1,7 @@
 {
   "inputs": {
     "LICENSE": "1d110ca99bac6e70846425a1b3a3921b4dafe4835684c3520291d753424acffc",
+    "README.md": "e58cdb488d27eabd55deb3c6754acf7bba6903d037f399ddaa5dcc35c4cadee5",
     "external/obsidian-edits.json": "16f02c6e1d7d38a3d2d682c2577d1351d775f55ad1727d4f415c3e732f66ef0f",
     "external/prepare.mjs": "6b0429e517a3aadfc6e54b3d721d56f074e94a533136b3106ac80dc33d2bfef0",
     "external/prepare.py": "48cf3a2d0fe2fc03a7bff299cb898e7baeccb03e176f99e1c321daa24f0d5ff4",
@@ -9,7 +10,7 @@
     "installer/adapters/index.mjs": "2749248483c43e893babb4468b37fe891725bdfc2657635ce3fb6bcbeacccff6",
     "installer/cli.mjs": "a0692b886e445a5001a11f7ecc2bb16baa7dccab45693facf750e9cf5cee02c8",
     "installer/menu.mjs": "b7777dc500f489396168ea0a513f6eb5956cddc0f990206b71a304963f3f686f",
-    "installer/pins.mjs": "40ce1a60732cadc316d0fa0cf6c2712b1b1e35236932881a8e12a79fd9972f8b",
+    "installer/pins.mjs": "b463185c482b2077de4321fbae3c36de9798756a8ff0b254aec78b80c11b13ce",
     "installer/plan.mjs": "4cc8f6c2e0fb30780e915b0006f9fbe952e7fa16466378f8689d5e64bb85915a",
     "installer/release.mjs": "29ebaf8cd4d3f5211f1cffc9c08531fc23c2dddab1344b5d70859ea6090c23ae",
     "installer/state.mjs": "488c3afe59043a0eab44008f78d3ef6faca4958601e06d1806976328997c0d91",
@@ -17,7 +18,7 @@
     "installer/verify.mjs": "8b2dd001f4b8cab64765000413eade957938dc205afea81ee10fdff27291e4b8",
     "release/manifest.json": "c113fbea29122ecbe550319b116f704e5f70a77897142d36af6a9a84fd8ac2d9",
     "release/manifest.schema.json": "c92c5a431cfde82cf10a80f71f1bf9ac39cbf3fa02490ccd8b378007021dc4d7",
-    "release/package.json": "3f36987f0feb611d24fca21f14e06571abe7138905463f4d982898997a51dea2",
+    "release/package.json": "8de7aca46410857a49e723ddf60799153fafb1cf023714ea68222ee30f0046ed",
     "validators/check.mjs": "2d6956caefd7a5bac9f1cf901e8259e74b77850d2fea508ce4ad818a7769a671",
     "validators/package-lock.json": "afdba44c7207e30e88536ed0c6384a75238897ead967bf5aa954341b24f4d7e6",
     "validators/package.json": "dead4653eb459af0665f290d76f87970af53ac9efb5a894b6dce785410144116"

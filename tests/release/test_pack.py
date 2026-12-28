@@ -18,6 +18,7 @@ from release import build as b
 
 def copy_inputs(destination):
     shutil.copyfile(b.ROOT / "LICENSE", destination / "LICENSE")
+    shutil.copyfile(b.ROOT / "README.md", destination / "README.md")
     for path in ["skills", "release", "external", "validators", "installer"]:
         shutil.copytree(b.ROOT / path, destination / path,
                         ignore=shutil.ignore_patterns("node_modules", "__pycache__"))
@@ -41,7 +42,7 @@ class PackTests(unittest.TestCase):
         cls.payload = b.verify_archive(cls.archive, cls.inventory)
 
     def test_inventory_and_reproducibility(self):
-        self.assertEqual(len(self.inventory), 419)
+        self.assertEqual(len(self.inventory), 420)
         self.assertEqual(self.metadata["sha256"], b.sha(self.archive))
         self.assertEqual(self.metadata["inventorySha256"],
                          b.sha((self.output / "pack-inventory.json").read_bytes()))
@@ -57,7 +58,7 @@ class PackTests(unittest.TestCase):
             root = Path(tmp) / "copy"
             root.mkdir()
             copy_inputs(root)
-            for name in (".env", ".npmrc", ".agents", "README.md", "SKILL.md"):
+            for name in (".env", ".npmrc", ".agents", "SKILL.md"):
                 (root / name).write_text("private sentinel")
             for path in root.rglob("*"):
                 os.utime(path, (1, 1))

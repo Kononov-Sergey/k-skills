@@ -53,6 +53,7 @@ BUNDLED_SOURCE = {**SOURCE_DEFAULTS, "id": "ks-kit-bundled", "origin": None, "re
 EXTERNAL_SOURCE = {**SOURCE_DEFAULTS, "distribution": "external", "update": "pinned-revision", "version": None}
 STATIC_FILES = {
     "LICENSE": "LICENSE",
+    "README.md": "README.md",
     "release/package.json": "package.json",
     "release/manifest.json": "manifest.json",
     "external/sources.json": "external/sources.json",
@@ -385,6 +386,8 @@ def verify_bundled_files(root, bundled):
 def expected_package(bundled):
     return {
         "name": "ks-kit", "version": RELEASE_VERSION, "private": False,
+        "description": "Скиллы для Codex, Cursor и Antigravity и мастер установки на Linux",
+        "keywords": ["ks-kit", "skills", "agent-skills", "cursor", "codex", "antigravity", "linux", "installer"],
         "license": "MIT",
         "repository": {"type": "git", "url": "git+https://github.com/Kononov-Sergey/ks-kit.git"},
         "type": "module", "os": ["linux"], "engines": {"node": ">=20.19.0"},
