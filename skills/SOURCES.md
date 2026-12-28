@@ -4,7 +4,7 @@ ks-kit и авторские материалы распространяются
 
 В каталогах сохранены адаптированные редакции. Ссылки указывают на публичные версии для сравнения. Местные правки могут отличаться от этих версий. При переносе сохраняйте лицензии вместе с каталогами.
 
-Владелец проекта переработал [backend-arch-brief](backend-arch-brief/SKILL.md), [full-prepare](full-prepare/SKILL.md) и [preferred-models](preferred-models/SKILL.md) под свой рабочий процесс. Первоначальные источники этих редакций не установлены.
+Владелец проекта создал [clean-environment](clean-environment/SKILL.md) и переработал [backend-arch-brief](backend-arch-brief/SKILL.md), [full-prepare](full-prepare/SKILL.md) и [preferred-models](preferred-models/SKILL.md) под свой рабочий процесс. Первоначальные источники переработанных редакций не установлены.
 
 - [t3dotgg/tstack](https://github.com/t3dotgg/tstack/tree/b4260d887cf22bd26617cdf86847138577d46414) — babysit-pr, catch-up, file-pr, full-send, full-stop, leaving-pr-comments, sol-loop (MIT).
 - [mattpocock/skills](https://github.com/mattpocock/skills/tree/4bf7591fb2a5645c31b01f8035037f02d2631acb) — codebase-design, diagnosing-bugs, domain-modeling, improve-codebase-architecture, prototype, retro, teach, writing-for-agents, ww (MIT).
@@ -27,6 +27,6 @@ Telegram Bot Builder — [VibeShip](https://github.com/vibeforge1111/vibeship-sp
 
 ## Проверка состава
 
-Из корня репозитория запустите `python3 tests/check_skills.py` для локальной сверки 43 каталогов и трёх внешних источников. Команда `python3 tests/check_skills.py --download` дополнительно загрузит внешние файлы во временный каталог, проверит их состав и защиту от перезаписи. Обе проверки обходятся без запуска скиллов.
+Из корня репозитория запустите `python3 tests/check_skills.py` для локальной сверки 44 каталогов и трёх внешних источников. Команда `python3 tests/check_skills.py --download` дополнительно загрузит внешние файлы во временный каталог, проверит их состав и защиту от перезаписи. Обе проверки обходятся без запуска скиллов.
 
 На закреплённых ревизиях `obsidian-cli`, `openrouter-models` и `openrouter-typescript-sdk` нет стандартной лицензии. В манифесте у них `license: null`. Оригиналы скачиваются отдельно с согласия пользователя и не входят в npm-архив. Для локальных оригиналов используйте `--local-external <каталог>`.

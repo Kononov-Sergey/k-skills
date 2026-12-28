@@ -7,8 +7,16 @@ If a step requires `preferred-models` and it is missing, report that dependency 
 
 # Full Send
 
-An explicit "full send" authorizes the following workflow through merge,
-subject to the mandatory approval rule below. Otherwise do not assume autonomy.
+An explicit "full send" authorizes the following workflow through merge and
+end-of-task cleanup, subject to the mandatory approval rule below. Otherwise
+do not assume autonomy.
+
+When paired with `full-prepare`, run prepare first. A later explicit
+`full-send` after lone prepare resumes at the same task branch step.
+Both authorize the remaining steps without separate requests.
+
+Task branch → commit agreed specs (Full only) → code → `sol-loop` → `file-pr` →
+`babysit-pr` → merge → `clean-environment`.
 
 The user grants you permission to:
 
@@ -73,38 +81,64 @@ one appears.
 
 ## Steps
 
-1. **Finish the change.** Complete the goal from the user's request with the
-   smallest change that works. Fix the case that happened, not every case
-   that could. If you are on the default branch, create a branch first.
-   Use the approved FullPrepare plan and TODO when available. Carry each
-   relevant risk, decision and scenario with its expected result into the
-   implementation brief. Preserve the original case through fixes. Apply
-   [ponytail](../ponytail/SKILL.md) at `full` by default and honor
-   the user's selected level, including `off`. Pass the level, scope,
-   approved reuse decisions, existing results and remaining proof gaps in
-   implementation briefs. Tell children which checks CI will handle.
-   Resolve material deviations from the approved plan before implementing them.
+1. **Verify the task branch and finish the change.** Verify that the current
+   branch belongs to this task using the user's instructions, the thread's
+   branch record, or this task's PR head. From the default branch, an
+   unrelated or unverified feature branch, or detached HEAD, switch to the
+   verified task branch or create one from the intended base and switch to
+   it. Preserve unrelated edits. If switching is unsafe, stop before committing.
+   Record the task branch in the thread and confirm it is checked out.
+
+   After lone or paired Full prepare, verify every agreed
+   `docs/spec/<capability>.md` path and its contents against the handoff.
+   Resolve missing or conflicting files before proceeding. Commit all and
+   only the uncommitted agreed spec changes together before implementation.
+   Exclude unrelated staged changes. Never commit `.agents/work/<task>/`.
+
+   Complete the goal from the user's request with the smallest change that
+   works. Fix the case that happened, not every case that could. Use all
+   agreed specs and `.agents/work/<task>/plan.md` +
+   `todo.md` when available. Carry each spec scenario, relevant risk, decision
+   (`Dn`), and expected result into the implementation brief. Preserve the
+   original case through fixes. Apply [ponytail](../ponytail/SKILL.md) at
+   `full` by default and honor the user's selected level, including `off`.
+   Pass the level, scope, approved reuse decisions, existing results, and
+   remaining proof gaps in implementation briefs. Tell children which checks
+   CI will handle.
+   **Change control:** local implementation details that do not change agreed
+   behavior or plan decisions may proceed. To change an agreed spec, scope,
+   or plan decision, get approval from latest Astra
+   (`reasoningEffort: "xhigh"`) and Neon (`thought_level: "xhigh"`); if they
+   do not approve, escalate `NEED_USER` via `interview-me`.
    Follow [preferred-models](../preferred-models/SKILL.md) for role selection.
 2. **Plan verification.** Apply "Proof" below. Collect needed pre-push
    evidence and mark checks that await PR CI as pending. Review can start.
-3. **Get feedback.** Use the `sol-loop` skill to verify
-   changes. Pass the Ponytail level, original risk scenarios, decisions
-   and matching TODO checks with their actual status into review. Reuse
-   the same evidence at the merge gate if it covers the final behavior.
+3. **Get feedback.** Use the `sol-loop` skill to verify changes. Pass every
+   agreed `docs/spec/<capability>.md` path, `.agents/work/<task>/plan.md` +
+   `todo.md`, Ponytail level, original risk scenarios, decisions, and matching
+   TODO checks with their actual status into review so `sol-loop` checks code
+   vs spec, code vs plan, and spec vs plan. Reuse the same evidence at the
+   merge gate if it covers the final behavior.
 4. **File the PR** with the `file-pr` skill. Rebase onto the latest default
    branch first. Summarize observed evidence and any checks awaiting CI.
 5. **Babysit the PR** with the `babysit-pr` skill. Fix real findings and CI
    failures. Inspect the failed job first. Apply "Proof" to the fix and
-   verify the new head in CI. If a fix or rebase changes behavior
-   after approval, have SolLoop recheck the changed
-   behavior before the merge gate or FullStop handoff.
+   verify the new head in CI. If a fix or rebase changes behavior after
+   approval, have `sol-loop` recheck the changed behavior before the merge
+   gate or `full-stop` handoff.
 6. **Merge** only after rechecking mandatory approval and the merge gate.
-7. **Report** in your final message: the PR link, the merge commit, your proof,
-   and each decision you made for the user. Include deliberate shortcuts
-   and their upgrade triggers. Use [ponytail-debt](../ponytail-debt/SKILL.md)
-   for a ledger on request, [ponytail-gain](../ponytail-gain/SKILL.md) for
-   benchmark figures, and [ponytail-help](../ponytail-help/SKILL.md) for
-   usage questions.
+7. **Clean up and report.** Only **after** the PR is merged (with `sol-loop`
+   approved, CI green on the merged head, and `babysit-pr` idle), run
+   [clean-environment](../clean-environment/SKILL.md) for the recorded
+   `.agents/work/<task>/` only. Skip deletion if no folder was recorded for
+   this run. Leave `docs/spec/`, old `.agents/plans/`, and other worktrees
+   untouched. Skip cleanup if the PR did not merge or any gate remained incomplete.
+   Report in your final message: the PR link, the merge commit, your proof,
+   cleanup result, and each decision you made for the user. Include deliberate
+   shortcuts and their upgrade triggers. Use
+   [ponytail-debt](../ponytail-debt/SKILL.md) for a ledger on request,
+   [ponytail-gain](../ponytail-gain/SKILL.md) for benchmark figures, and
+   [ponytail-help](../ponytail-help/SKILL.md) for usage questions.
 
 Stay active from step 1 to step 7. If you end your turn while checks or bots are
 pending, the work stops, because nobody will prompt you again. Wait with the

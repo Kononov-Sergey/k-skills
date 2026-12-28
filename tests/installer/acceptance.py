@@ -317,7 +317,8 @@ class Archives(unittest.TestCase):
         def check_workflow(version):
             entries = {e["id"]: e for e in json.loads(receipt.read_bytes())["entries"]
                        if e["client"] == "antigravity"}
-            for ident in ("using-agent-skills", "full-prepare", "full-send", "preferred-models", "sol-loop"):
+            for ident in ("using-agent-skills", "full-prepare", "full-send", "full-stop", "preferred-models",
+                          "sol-loop", "clean-environment", "spec-driven-development", "planning-and-task-breakdown"):
                 self.assertEqual(entries[ident]["version"], version)
                 self.assertTrue(all(dep["version"] == version for dep in entries[ident]["requires"]))
             self.assertEqual(run(v3, "verify").returncode, 0)
@@ -430,7 +431,7 @@ await withLocks(home, [root], 'exclusive', async () => {
         local = [*command, "--local-external", str(self.originals)]
         receipt = home / ".ks-kit/state/receipt.json"
         with Terminal(command, env, self.work) as terminal:
-            terminal.expect("Установить полный набор · 46")
+            terminal.expect("Установить полный набор · 47")
             terminal.expect("Действие:")
             terminal.send("")
             terminal.expect("Разрешить загрузку внешних материалов")
@@ -443,13 +444,13 @@ await withLocks(home, [root], 'exclusive', async () => {
             terminal.expect("Действие:")
             terminal.send("")
             for client in ("Codex", "Cursor", "Antigravity"):
-                terminal.expect(client + " / user · 46")
+                terminal.expect(client + " / user · 47")
             terminal.expect("Применить этот план")
             terminal.send("y")
             code, output = terminal.finish()
             self.assertEqual(code, 0, output)
         record = receipt.read_bytes()
-        self.assertEqual(len(json.loads(record)["entries"]), 3 * 46)
+        self.assertEqual(len(json.loads(record)["entries"]), 3 * 47)
         with Terminal(local, env, self.work, timeout=90) as terminal:
             terminal.expect("Обновить всё")
             terminal.expect("Действие:")

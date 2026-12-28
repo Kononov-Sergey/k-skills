@@ -39,7 +39,7 @@ test('first Enter selects every skill for each detected client, subsequent Enter
   const action = await mainMenu(context, {}, null, false, ask, write);
   assert.equal(action, 'full');
   const all = await choose(action, context, null, ask, write);
-  assert.equal(all.length, 92);
+  assert.equal(all.length, 94);
   assert.deepEqual(new Set(all.map((p) => p.client)), new Set(['codex', 'cursor']));
   assert.ok(lines.some((line) => line.includes('┌─ ks-kit ' + context.release.manifest.release)));
   assert.ok(lines.some((line) => line.includes('Не найдены') && line.includes('Antigravity')));
@@ -69,7 +69,7 @@ test('explicit workspace takes priority, and custom choice lists each skill just
   await mkdir(root);
   context.clients = await discoverClients(context.env, [{ client: 'cursor', root, scope: 'workspace' }]);
   const all = await choose('full', context, null);
-  assert.equal(all.length, 46);
+  assert.equal(all.length, 47);
   assert.ok(all.every((p) => p.client === 'cursor' && p.scope === 'workspace'));
   const { ask, write, lines } = dialog('1 2', '1');
   const custom = await choose('custom', context, null, ask, write);
@@ -77,14 +77,29 @@ test('explicit workspace takes priority, and custom choice lists each skill just
   assert.deepEqual(custom, ['codex', 'cursor'].map((client) => ({ client, scope: 'user', id: 'architecture-patterns' })));
 });
 
+test('selecting only spec-driven-development installs interview-me for the same client', async (t) => {
+  const context = await fixture(t, ['codex', 'cursor']);
+  const selection = [{ client: 'codex', scope: 'user', id: 'spec-driven-development' }];
+  const plan = await buildPlan({ ...context, action: 'install', selection, receipt: null,
+    env: { ...context.env, PATH: context.env.PATH + ':/usr/bin' } });
+  assert.deepEqual(plan.after.map(({ client, id }) => [client, id]),
+    [['codex', 'interview-me'], ['codex', 'spec-driven-development']]);
+  await applyPlan(context, plan, await prepareSelection(context.release, plan.needed), async () => {
+    assert.deepEqual((await verifyEntries(context, plan.after)).problems, []);
+  });
+});
+
 test('Full Stop pulls in Full Send and its transitive requirements once, all revert together', async (t) => {
   const context = await fixture(t, ['codex']);
   const selection = [{ client: 'codex', scope: 'user', id: 'full-stop' }];
   const plan = await buildPlan({ ...context, action: 'install', selection, receipt: null,
     env: { ...context.env, PATH: context.env.PATH + ':/usr/bin' } });
-  assert.deepEqual(plan.after.map((p) => p.id), ['babysit-pr', 'file-pr', 'full-send', 'full-stop', 'ponytail',
-    'ponytail-review', 'preferred-models', 'sol-loop']);
-  assert.equal(plan.included.length, 7);
+  assert.deepEqual(plan.after.map((p) => p.id), ['babysit-pr', 'clean-environment', 'file-pr', 'full-send', 'full-stop',
+    'interview-me', 'ponytail', 'ponytail-review', 'preferred-models', 'sol-loop']);
+  assert.equal(plan.included.length, 9);
+  for (const id of ['full-send', 'full-stop', 'sol-loop']) {
+    assert.ok(context.release.components.get(id).requires.some((dep) => dep.id === 'interview-me'), id);
+  }
   const bytes = await prepareSelection(context.release, plan.needed);
   await applyPlan(context, plan, bytes, async () => {
     assert.deepEqual((await verifyEntries(context, plan.after)).problems, []);
@@ -103,7 +118,8 @@ test('selective version change keeps dependent skills compatible within the same
     requires: [{ id: 'preferred-models', version: '0.0.9' }] }));
   const targets = expandSelection(selection, prior, release);
   assert.ok(targets.every((t) => t.client === 'cursor'));
-  assert.deepEqual(targets.map((t) => t.id).sort(), ['full-prepare', 'interview-me', 'ponytail', 'preferred-models']);
+  assert.deepEqual(targets.map((t) => t.id).sort(), ['full-prepare', 'interview-me', 'planning-and-task-breakdown',
+    'ponytail', 'preferred-models', 'spec-driven-development']);
 });
 
 test('unavailable workspace never silently redirects a full install or hides manual choice', async (t) => {

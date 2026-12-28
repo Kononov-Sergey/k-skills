@@ -10,7 +10,7 @@ What people ask for and what they actually want are different things. They ask f
 
 The cheapest moment to find this gap is before any plan, spec, or code exists. Once you've started building, switching costs are real, and the user will rationalize the wrong thing into a "good enough" thing. The misfit gets locked in.
 
-This skill closes the gap before it costs anything. The other Define-phase skills assume you already know roughly what you want: `idea-refine` generates variations from an idea, `spec-driven-development` writes the requirements down, `doubt-driven-development` stress-tests a plan after you've drafted one. Interview-me is the part before all of those, where you ask one question at a time, with your best guess attached, until you can predict what the user is going to say before they say it.
+This skill closes the gap before it costs anything. The other Define-phase skills assume you already know roughly what you want: `spec-driven-development` writes the living capability spec in `docs/spec/`, and `full-prepare` handles planning and architect review. Interview-me is the part before all of those, where you ask one question at a time, with your best guess attached, until you can predict what the user is going to say before they say it.
 
 ## When to Use
 
@@ -125,8 +125,8 @@ If they correct you, fold the correction in and restate. Loop until you get an e
 When the user confirms the statement of intent with an explicit "yes":
 
 1. **Deliver the confirmed Statement of Intent.**
-2. **Offer downstream paths** (offer to save it to `docs/intent/[topic].md`, draft a spec with `spec-driven-development`, or move to task planning after the spec).
-3. **STOP YOUR TURN IMMEDIATELY.** Do NOT invoke tools or start downstream work in this turn. Hand control back to the user to choose the next step.
+2. **Resume an already authorized workflow** at the blocked phase. For Full `full-prepare` follow [NEED_USER step 6](../full-prepare/references/need-user.md). The answer resolves the fork. The resulting spec and plan still require architect agreement.
+3. **Otherwise offer downstream paths and stop for the user's choice.** Offer to save the intent to `docs/intent/[topic].md`, draft a capability spec with `spec-driven-development`, or run `full-prepare`. Confirming intent alone authorizes no downstream work.
 
 ### The 95% Confidence Stop
 
@@ -186,11 +186,9 @@ Two questions in, the agent has discovered the actual ask isn't "a dashboard." I
 
 ## Interaction with Other Skills
 
-- **`idea-refine`**: downstream. If the confirmed intent is "I want X but I don't know how to scope it," hand off to `idea-refine` to generate variations against the now-explicit intent.
-- **`spec-driven-development`**: downstream. If the confirmed intent is concrete ("I want X for Y users with Z success criteria"), hand off to `spec-driven-development` to write it down.
-- **`planning-and-task-breakdown`**: two hops downstream of this skill (after the spec).
-- **`doubt-driven-development`**: opposite end of the timeline. Interview-me is pre-decision intent extraction; doubt-driven is post-decision artifact review. Both catch divergence, but at different moments.
-- **`source-driven-development`**: orthogonal. Interview-me clarifies what the user wants; SDD verifies framework facts. They don't compete.
+- **`spec-driven-development`**: downstream. If the confirmed intent is concrete ("I want X for Y users with Z success criteria"), offer to use `spec-driven-development` to write the living capability spec in `docs/spec/<capability>.md`.
+- **`full-prepare`**: downstream for planning (Lite or Full with spec, internal draft breakdown, and Astra/Neon `xhigh` agreement). `full-prepare` also invokes `interview-me` on `NEED_USER` / `PRODUCT` forks or unapproved changes to an agreed spec or plan.
+- **`prototype`**: downstream when a design or UI question is better answered with a throwaway prototype than further discussion.
 
 ## Common Rationalizations
 
@@ -211,7 +209,7 @@ Two questions in, the agent has discovered the actual ask isn't "a dashboard." I
 - A question without your hypothesis attached: that's surveying, not committing
 - Accepting "whatever you think is best" as a terminal answer
 - Producing a spec, plan, or task list before the user has explicitly confirmed your restate
-- Invoking tools or starting downstream work immediately upon intent confirmation instead of stopping the turn
+- Treating intent confirmation as permission to start a new workflow
 - Questions framed as "what would be best practice?" instead of "what do you actually want?"
 - The user gives a sophistication-signaling answer ("scalable", "clean", "modern") and you accept it without probing whether it's what they actually want
 - Three or more rounds without your confidence visibly rising: you're asking the wrong questions, step back and reframe
@@ -230,5 +228,5 @@ After applying interview-me:
 - [ ] A concrete restate (Outcome / User / Why now / Success / Constraint / Out of scope) was written back to the user
 - [ ] The user confirmed the restate with an explicit yes (not "whatever you think," not "sounds good," not silence)
 - [ ] At the stop point, the agent could predict reactions to the next three questions it would ask
-- [ ] Upon receiving explicit confirmation, stopped the turn immediately without invoking tools or starting downstream work
-- [ ] Any handoff to a downstream skill (`idea-refine`, `spec-driven-development`) was framed in terms of the confirmed intent, not the original underspecified ask
+- [ ] After confirmation, stopped for the user’s choice or resumed an already authorized workflow
+- [ ] Any handoff to a downstream skill (`spec-driven-development`, `full-prepare`) was framed in terms of the confirmed intent, not the original underspecified ask

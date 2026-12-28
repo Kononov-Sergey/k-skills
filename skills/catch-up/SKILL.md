@@ -11,7 +11,7 @@ A `catch up` request authorizes:
 - Closing this thread's own PR and obsolete issues with a 1-line reason.
 - Posting a handoff comment on a teammate's superseding PR (via `leaving-pr-comments`).
 - Rebasing this thread's branch onto the default branch with `--force-with-lease`.
-- Cleaning up resources started by this thread and settling the thread in T3 Code on `DROP`.
+- Cleaning up resources started by this thread, deleting this task's `.agents/work/<task>/` via [clean-environment](../clean-environment/SKILL.md), and settling the thread in T3 Code on `DROP`.
 
 Never merge or close a teammate's PR. Leave dirty uncommitted user edits untouched.
 
@@ -29,10 +29,12 @@ Choose **DROP** only when the evidence is clear. Choose **CONTINUE** when the wo
 
 1. **Close own PR / obsolete issues** with a concise 1-line reason.
 2. **Teammate handoff:** if closing in favor of a teammate's open PR, comment on theirs (using `leaving-pr-comments`) linking our closed PR and asking them to ping if theirs won't merge.
-3. **Safe cleanup:** stop dev servers, watchers, preview processes, temp DBs, or branches started by this thread **strictly by their recorded handle/PID/name**. Never kill processes by port, generic process name, or wildcard pattern. Leave shared data and dirty user worktree files untouched and note them. Call `unwatch_pull_request` if watching a PR.
+3. **Safe cleanup:** stop dev servers, watchers, preview processes, temp DBs, or branches started by this thread **strictly by their recorded handle/PID/name**. Never kill processes by port, generic process name, or wildcard pattern. Leave shared data and dirty user worktree files untouched and note them. Call `unwatch_pull_request` if watching a PR. Then run [clean-environment](../clean-environment/SKILL.md) under its DROP gate regardless of review or CI status. Skip deletion if this run has no verified, recorded `.agents/work/<task>/`.
 4. **Settle:** in T3 Code, call `t3_thread_organize` with `settle` as the last tool call, then post a brief 2–3 line receipt. On any failure, report the blocker and leave the thread unsettled.
 
 ## 3. If CONTINUE (work still needed)
+
+Do **not** run `clean-environment`.
 
 1. **Modernize the branch/PR:**
    - If the goal still holds but the implementation no longer fits `origin/<default-branch>`, stop and propose a short rewrite path instead of forcing a messy rebase.

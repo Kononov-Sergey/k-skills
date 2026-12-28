@@ -34,18 +34,28 @@ HEX = re.compile(r"[a-f0-9]{64}")
 EXTERNAL_IDS = {"obsidian-cli", "openrouter-models", "openrouter-typescript-sdk"}
 RELEASE_VERSION = "0.1.2"
 MIT_SHA256 = "1d110ca99bac6e70846425a1b3a3921b4dafe4835684c3520291d753424acffc"
-AUTHOR_SKILLS = ("architecture-patterns", "backend-arch-brief", "full-prepare", "preferred-models")
+AUTHOR_SKILLS = ("architecture-patterns", "backend-arch-brief", "clean-environment", "full-prepare", "preferred-models")
 LICENSE_NAMES = {"LICENSE", "LICENSE.txt", "LICENSE.MIT", "LICENSE.vitest"}
 RELEASE_SCHEMA = 2
 RELEASE_MIN_NODE = ".".join(map(str, MIN_NODE))
-RELEASE_COUNTS = {"bundled": 43, "bundledFiles": 296, "licenses": 45, "executables": 1, "externalFiles": 16}
+RELEASE_COUNTS = {"bundled": 44, "bundledFiles": 298, "licenses": 46, "executables": 1, "externalFiles": 16}
 RELEASE_REQUIRES = {
+    "catch-up": ["clean-environment"],
     "code-review-and-quality": ["preferred-models", "sol-loop"],
-    "full-prepare": ["preferred-models", "ponytail", "interview-me"],
-    "full-send": ["preferred-models", "ponytail", "sol-loop", "file-pr", "babysit-pr"],
-    "full-stop": ["full-send"],
-    "sol-loop": ["preferred-models", "ponytail-review"],
-    "using-agent-skills": ["preferred-models", "full-prepare", "full-send"],
+    "full-prepare": [
+        "preferred-models",
+        "ponytail",
+        "interview-me",
+        "spec-driven-development",
+        "planning-and-task-breakdown",
+    ],
+    "full-send": [
+        "preferred-models", "ponytail", "sol-loop", "file-pr", "babysit-pr", "clean-environment", "interview-me",
+    ],
+    "full-stop": ["full-send", "interview-me"],
+    "sol-loop": ["preferred-models", "ponytail-review", "interview-me"],
+    "spec-driven-development": ["interview-me"],
+    "using-agent-skills": ["preferred-models", "full-prepare", "full-send", "full-stop"],
 }
 SOURCE_DEFAULTS = dict.fromkeys(("owner", "license", "url", "bytes", "sha256"))
 BUNDLED_SOURCE = {**SOURCE_DEFAULTS, "id": "ks-kit-bundled", "origin": None, "revision": None,
