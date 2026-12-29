@@ -14,7 +14,7 @@ const parse = (value, sources = catalog) => parseReleaseManifest(Buffer.from(JSO
 
 test('validates pinned release, v1 example and the single executable exception', async () => {
   const release = await loadRelease();
-  assert.equal(release.manifest.release, '0.1.2');
+  assert.equal(release.manifest.release, '0.1.3');
   assert.equal(release.components.size, 47);
   assert.deepEqual(parse(cases.valid, {}).manifest.profile.roles, ['demo-reviewer']);
   const executable = [...release.components.values()].flatMap((entry) => entry.files

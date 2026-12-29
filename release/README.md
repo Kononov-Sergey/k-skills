@@ -1,6 +1,6 @@
-# Сборка ks-kit 0.1.2
+# Сборка ks-kit 0.1.3
 
-Пакет `ks-kit@0.1.2` содержит Linux-мастер, манифест v2, 44 встроенных скилла и описания трёх внешних. Условия MIT для ks-kit указаны в [LICENSE](../LICENSE). Сторонние компоненты сохраняют собственные условия.
+Пакет `ks-kit@0.1.3` содержит Linux-мастер, манифест v2, 44 встроенных скилла и описания трёх внешних. Условия MIT для ks-kit указаны в [LICENSE](../LICENSE). Сторонние компоненты сохраняют собственные условия.
 
 ## Запуск
 
@@ -53,7 +53,7 @@ python3 -B -m unittest discover -s tests/release -p test_manifest.py
 KS_KIT_TEST_CACHE="$work/cache" \
   python3 -B -m unittest discover -s tests/release -p test_pack.py
 unpacked="$(mktemp -d)"
-tar -xzf "$work/release/ks-kit-0.1.2.tgz" -C "$unpacked"
+tar -xzf "$work/release/ks-kit-0.1.3.tgz" -C "$unpacked"
 (cd "$unpacked/package" && node --no-global-search-paths validators/check.mjs)
 ```
 

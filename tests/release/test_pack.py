@@ -314,9 +314,9 @@ class PackTests(unittest.TestCase):
             ("license metadata", lambda root: edit_json(root, "release/package.json",
                                                         lambda data: data.update(license="Apache-2.0")),
              "npm package metadata", "Package metadata"),
-            ("different stable version", lambda root: change_version(root, "0.1.3"),
+            ("different stable version", lambda root: change_version(root, "0.1.4"),
              "release version", "profile or version"),
-            ("prerelease", lambda root: change_version(root, "0.1.2-rc.1"), "release version", "profile or version"),
+            ("prerelease", lambda root: change_version(root, "0.1.3-rc.1"), "release version", "profile or version"),
             ("source URL", lambda root: with_manifest(root, lambda data:
                                                        data["sources"][0].update(url="https://example.com")),
              "bundled source", "bundled source"),
