@@ -75,11 +75,11 @@ npx ks-kit --workspace cursor=/home/you/project
 
 ## Что входит в набор
 
-46 скиллов: 43 лежат в пакете, 3 мастер скачивает отдельно после согласия.
+47 скиллов: 44 лежат в пакете, 3 мастер скачивает отдельно после согласия.
 
 **Процесс.** `using-agent-skills`, `interview-me`, `spec-driven-development`, `planning-and-task-breakdown`, `incremental-implementation`, `prototype`, `catch-up`, `retro`, `teach`, `ww`, `writing-for-agents`
 
-**Подготовка и исполнение.** `full-prepare`, `full-send`, `full-stop`, `sol-loop`, `preferred-models`, `ponytail`, `ponytail-review`, `ponytail-audit`, `ponytail-debt`, `ponytail-gain`, `ponytail-help`
+**Подготовка и исполнение.** `full-prepare`, `full-send`, `full-stop`, `sol-loop`, `clean-environment`, `preferred-models`, `ponytail`, `ponytail-review`, `ponytail-audit`, `ponytail-debt`, `ponytail-gain`, `ponytail-help`
 
 **Качество и архитектура.** `code-review-and-quality`, `security-and-hardening`, `diagnosing-bugs`, `test-driven-development`, `codebase-design`, `improve-codebase-architecture`, `architecture-patterns`, `domain-modeling`, `backend-arch-brief`
 

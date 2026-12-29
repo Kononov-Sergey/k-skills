@@ -775,7 +775,12 @@
       "version": "0.1.2",
       "source": "ks-kit-bundled",
       "sourceDir": "skills/catch-up",
-      "requires": [],
+      "requires": [
+        {
+          "id": "clean-environment",
+          "version": "0.1.2"
+        }
+      ],
       "validator": null,
       "files": [
         {
@@ -788,8 +793,33 @@
         {
           "path": "SKILL.md",
           "slot": "skills",
-          "bytes": 2873,
-          "sha256": "cd019f02e7d23f73e25d094dc97e10171f19f23b62fe8947d357080f53254638",
+          "bytes": 3202,
+          "sha256": "8e30691f0d1e404e4309361b01154faaad1d06e0aa21648043edbf32f41028fd",
+          "mode": "0600"
+        }
+      ]
+    },
+    {
+      "id": "clean-environment",
+      "kind": "skill",
+      "version": "0.1.2",
+      "source": "ks-kit-bundled",
+      "sourceDir": "skills/clean-environment",
+      "requires": [],
+      "validator": null,
+      "files": [
+        {
+          "path": "LICENSE",
+          "slot": "skills",
+          "bytes": 1085,
+          "sha256": "1d110ca99bac6e70846425a1b3a3921b4dafe4835684c3520291d753424acffc",
+          "mode": "0600"
+        },
+        {
+          "path": "SKILL.md",
+          "slot": "skills",
+          "bytes": 4446,
+          "sha256": "97c7cd28f6f41416fabfb27bb10381d582cfb9b0f135c920d5b8731c7bb823d5",
           "mode": "0600"
         }
       ]
@@ -1041,6 +1071,14 @@
         {
           "id": "interview-me",
           "version": "0.1.2"
+        },
+        {
+          "id": "spec-driven-development",
+          "version": "0.1.2"
+        },
+        {
+          "id": "planning-and-task-breakdown",
+          "version": "0.1.2"
         }
       ],
       "validator": null,
@@ -1055,22 +1093,22 @@
         {
           "path": "SKILL.md",
           "slot": "skills",
-          "bytes": 13006,
-          "sha256": "6e09b2eadafe779ef9ab63d48c97443a5c36faabb32474e4eabd8134f7923e3d",
+          "bytes": 19093,
+          "sha256": "c047830fbaeb506c23c64dfd8534ac0d3eaf89641aaa6c933192b1d299a60d93",
           "mode": "0600"
         },
         {
           "path": "agents/openai.yaml",
           "slot": "skills",
-          "bytes": 188,
-          "sha256": "4dc4487d3dcf7eb2970d45227faa892d1ea86c22b7dd1fe70e16cc448cfaafdb",
+          "bytes": 205,
+          "sha256": "ef6f9e1803fd0b3d4c87312bceade6573dafc6ac0ebf814e308a8fd14e156956",
           "mode": "0600"
         },
         {
           "path": "references/need-user.md",
           "slot": "skills",
-          "bytes": 3352,
-          "sha256": "fd04c5dbcb0ab66a4bcef9beb90e7ee14828c2dc1405b04b7e3d87ccb8e31911",
+          "bytes": 3815,
+          "sha256": "a94c2eba902821b6da893e7df35c1407e74e38e9e2d0a5b81e6ceccef8c421c2",
           "mode": "0600"
         }
       ]
@@ -1101,6 +1139,14 @@
         {
           "id": "babysit-pr",
           "version": "0.1.2"
+        },
+        {
+          "id": "clean-environment",
+          "version": "0.1.2"
+        },
+        {
+          "id": "interview-me",
+          "version": "0.1.2"
         }
       ],
       "validator": null,
@@ -1115,8 +1161,8 @@
         {
           "path": "SKILL.md",
           "slot": "skills",
-          "bytes": 9754,
-          "sha256": "99d2b7d7d54e6a0cd695ad986f1d59d14c746966e6b3b33968befceff9a6e7a9",
+          "bytes": 11843,
+          "sha256": "020fe6552cc8f19c3d2545697639f2d82247677a8e692aca1c52f1cde602e1bf",
           "mode": "0600"
         },
         {
@@ -1138,6 +1184,10 @@
         {
           "id": "full-send",
           "version": "0.1.2"
+        },
+        {
+          "id": "interview-me",
+          "version": "0.1.2"
         }
       ],
       "validator": null,
@@ -1152,8 +1202,8 @@
         {
           "path": "SKILL.md",
           "slot": "skills",
-          "bytes": 2401,
-          "sha256": "56dcfdd3092e63770fc5f9af953ce6d55503f0513b667d5f0540054b15e79482",
+          "bytes": 3171,
+          "sha256": "2bb78b9a6767bea706e16be70fce03ee26d865e86a00f6ae5ce94d800055ec6a",
           "mode": "0600"
         },
         {
@@ -1248,8 +1298,8 @@
         {
           "path": "SKILL.md",
           "slot": "skills",
-          "bytes": 14746,
-          "sha256": "8a57d3260f242f40974b436534a13a4b205a06ceaff81a4efcd48dc91112585f",
+          "bytes": 14650,
+          "sha256": "d778a82ef28f408dd85cf7a99096476f7fbb3bb5d6403edab6b450bb7dda6e05",
           "mode": "0600"
         }
       ]
@@ -1305,8 +1355,8 @@
         {
           "path": "SKILL.md",
           "slot": "skills",
-          "bytes": 10565,
-          "sha256": "e6ef7ef8b2855bce56ca379717b1b853ec921965589bde373c01697dd9eb879d",
+          "bytes": 3731,
+          "sha256": "219ac1de1c7939cd1bff8ac326b88d2ec80bb6cc7f431a1cf4c45d0801ab8b6a",
           "mode": "0600"
         },
         {
@@ -1314,6 +1364,31 @@
           "slot": "skills",
           "bytes": 3798,
           "sha256": "d1c75d2ae65d2c7a9cd01f93fa8de63e00e75f2fe5d08be224d576157054dcee",
+          "mode": "0600"
+        }
+      ]
+    },
+    {
+      "id": "ponytail",
+      "kind": "skill",
+      "version": "0.1.2",
+      "source": "ks-kit-bundled",
+      "sourceDir": "skills/ponytail",
+      "requires": [],
+      "validator": null,
+      "files": [
+        {
+          "path": "LICENSE",
+          "slot": "skills",
+          "bytes": 1071,
+          "sha256": "fb1bc6909ac3ef82d5c22106e32ef682b0cff66788fa915fb9b53b15c9d2f3ab",
+          "mode": "0600"
+        },
+        {
+          "path": "SKILL.md",
+          "slot": "skills",
+          "bytes": 3298,
+          "sha256": "e1adf368150645d3a24f7845e156a833a00c74bc9a22454bf989fb3ddff16acd",
           "mode": "0600"
         }
       ]
@@ -1439,31 +1514,6 @@
           "slot": "skills",
           "bytes": 4917,
           "sha256": "330df1b42ef319061b8fcd8c1aeac8168a9610494ce9f7d9ce6fd38a0c9fd9c8",
-          "mode": "0600"
-        }
-      ]
-    },
-    {
-      "id": "ponytail",
-      "kind": "skill",
-      "version": "0.1.2",
-      "source": "ks-kit-bundled",
-      "sourceDir": "skills/ponytail",
-      "requires": [],
-      "validator": null,
-      "files": [
-        {
-          "path": "LICENSE",
-          "slot": "skills",
-          "bytes": 1071,
-          "sha256": "fb1bc6909ac3ef82d5c22106e32ef682b0cff66788fa915fb9b53b15c9d2f3ab",
-          "mode": "0600"
-        },
-        {
-          "path": "SKILL.md",
-          "slot": "skills",
-          "bytes": 3298,
-          "sha256": "e1adf368150645d3a24f7845e156a833a00c74bc9a22454bf989fb3ddff16acd",
           "mode": "0600"
         }
       ]
@@ -1870,6 +1920,10 @@
         {
           "id": "ponytail-review",
           "version": "0.1.2"
+        },
+        {
+          "id": "interview-me",
+          "version": "0.1.2"
         }
       ],
       "validator": null,
@@ -1884,8 +1938,8 @@
         {
           "path": "SKILL.md",
           "slot": "skills",
-          "bytes": 7581,
-          "sha256": "ea0b1ea05897fce8d805811bb3103d3a359ea84b020ab3cface727137e2c1d03",
+          "bytes": 9174,
+          "sha256": "1b01773558f03098be354fa0f151441d433ee63c919e70cc3a1d1ea5c1bcac30",
           "mode": "0600"
         }
       ]
@@ -1896,7 +1950,12 @@
       "version": "0.1.2",
       "source": "ks-kit-bundled",
       "sourceDir": "skills/spec-driven-development",
-      "requires": [],
+      "requires": [
+        {
+          "id": "interview-me",
+          "version": "0.1.2"
+        }
+      ],
       "validator": null,
       "files": [
         {
@@ -1909,8 +1968,8 @@
         {
           "path": "SKILL.md",
           "slot": "skills",
-          "bytes": 12790,
-          "sha256": "1d35251e5d2af9bb2f0331293f298293694719fc998ddca12d9ce83066c8d236",
+          "bytes": 5543,
+          "sha256": "2c53c01c317058c5b90b02edd16b1540a9fb3fd52ac9a01355ff67202e9a6bc4",
           "mode": "0600"
         }
       ]
@@ -2416,6 +2475,10 @@
         {
           "id": "full-send",
           "version": "0.1.2"
+        },
+        {
+          "id": "full-stop",
+          "version": "0.1.2"
         }
       ],
       "validator": null,
@@ -2430,8 +2493,8 @@
         {
           "path": "SKILL.md",
           "slot": "skills",
-          "bytes": 11963,
-          "sha256": "cdea91c57f89a3f666bd925b7cc9728b1712420f7197254b0575a4764f454333",
+          "bytes": 12189,
+          "sha256": "7791944e7567f448b45ff76c96d59f56de7d2d7532506d364ebc690391f9090c",
           "mode": "0600"
         }
       ]

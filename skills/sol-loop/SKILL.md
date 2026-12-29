@@ -8,7 +8,9 @@ If a step requires `preferred-models` and it is missing, report that dependency 
 # sol-loop
 
 Review code changes before or after filing a PR. Fix confirmed issues
-within scope and push back on unsupported findings.
+within scope and push back on unsupported findings. `sol-loop` reviews only
+and never runs `clean-environment`. Shipping cleanup requires `APPROVE`.
+An independent `catch-up` DROP follows its own cleanup gate.
 
 ## Budget
 
@@ -44,9 +46,13 @@ coverage and actual status. Distinguish planned PR CI from skipped,
 missing or pre-existing failures. Fix known breakage in scope. For
 local-only work, check uncovered behavior directly.
 
-Use the task and any relevant approved plan and TODO to extract the
-original material risks. Pass only the affected cases and evidence to
-the reviewer. No planning files are required for standalone review.
+Pass every agreed `docs/spec/<capability>.md` path and its requirements
+(`SHALL`, `WHEN`/`THEN`, `ADDED`/`MODIFIED`/`REMOVED`) to the reviewer.
+Check the full list against the prepare handoff and flag missing specs.
+Include decisions (`Dn`), original material risks and TODO checks with
+actual status from `.agents/work/<task>/plan.md` and
+`.agents/work/<task>/todo.md` when available. No spec or planning files
+are required for standalone review.
 
 ## 2. Select the reviewer
 
@@ -77,14 +83,24 @@ format and round budget.
 Round 1 brief (T3 children get no history):
 
 ```
-Review only. Do not edit, commit, push, comment on PRs, or start subagents.
+Review only. Do not edit, commit, push, comment on PRs, clean up, or start subagents.
 Repo: <abs path> Base: <sha> Intent: <intent> Out of scope: <scope> Checks: <results>
+Specs (if any): <each docs/spec/<capability>.md path and its SHALL / WHEN-THEN / ADDED-MODIFIED-REMOVED>
+Plan/TODO (if any): <.agents/work/<task>/plan.md + todo.md decisions and check status>
 Reuse supplied results for unchanged inputs. Do not duplicate CI or parent
 checks. Request a focused check only for a specific remaining uncertainty.
 Original risks if any: <case → decision / expected result → check and status>
 See: git diff <base> [-- <paths>]; git status --short (read untracked).
 Assume this diff contains at least one subtle bug or edge case until proven otherwise.
 Read surrounding code. Find bugs, broken callers, mismatch with intent.
+When spec and/or plan are supplied, check all three alignments explicitly:
+1) Code vs Spec: every SHALL and WHEN/THEN scenario across all agreed specs
+   (ADDED/MODIFIED/REMOVED) is implemented and proven. Flag missing behavior,
+   wrong behavior, or undocumented behavior drift.
+2) Code vs Plan: implementation matches agreed plan decisions (Dn), boundaries,
+   and TODO checks without unapproved scope/plan deviations.
+3) Spec vs Plan: all agreed specs and the plan agree. Flag any
+   mismatch between docs/spec/ and .agents/work/<task>/plan.md or todo.md.
 Trace each supplied case through real callers and assertions. Would the
 check catch the original failure? Flag dropped cases, contradictions and
 missing proof with the input, expected vs actual outcome and location.
@@ -114,7 +130,11 @@ Treat unrelated paths and minor costs as nits.
 
 - Agree: smallest fix. Prefer delete or narrow over new lock, cache,
   helper, or option. Fix the case that happened. Add one focused test
-  that fails without the fix, if intent needs it.
+  that fails without the fix, if intent needs it. If fixing a finding
+  requires changing an agreed spec, scope, or plan decision (not just a
+  local implementation detail), get approval from latest Astra (`xhigh`)
+  and Neon (`xhigh`) first; if not approved, escalate `NEED_USER` via
+  `interview-me`.
 - Disagree: say why, with evidence (file:line, test, output).
 - Out of scope or nit: decline in one line. List as follow-up.
 
@@ -140,6 +160,10 @@ or budget ends. Show both sides in 2-3 lines each. The user decides.
 Budget end is not approval. Code approval may precede planned CI.
 Report pending verification separately and never claim merge readiness
 until the applicable checks pass on the current head.
+
+Never run `clean-environment` inside `sol-loop`. If `sol-loop` fails,
+hits budget without `APPROVE`, or stays pending/disputed, leave
+`.agents/work/<task>/` intact (no cleanup).
 
 Do not push during the loop. Push after agreement only if the user asked
 to push, ship, or update the PR. If you push to a PR, add above the model
