@@ -83,6 +83,33 @@ class PackTests(unittest.TestCase):
                 b.build(root, cache, output)
             self.assertEqual((output / self.metadata["archive"]).read_bytes(), self.archive)
 
+    def test_publish_build_stamps_only_verified_release_metadata(self):
+        output = self.work / "publish"
+        b.build(b.ROOT, self.cache, output, patch_offset=1)
+        major, minor, patch_number = b.RELEASE_VERSION.split(".")
+        version = f"{major}.{minor}.{int(patch_number) + 1}"
+        archive = (output / f"ks-kit-{version}.tgz").read_bytes()
+        payload = b.verify_archive(archive, json.loads((output / "pack-inventory.json").read_bytes()))
+        self.assertEqual({name for name in payload if payload[name] != self.payload[name]},
+                         {"manifest.json", "package.json", "installer/pins.mjs"})
+        self.assertEqual(json.loads(payload["package.json"][1])["version"], version)
+        manifest = json.loads(payload["manifest.json"][1])
+        self.assertEqual(manifest["release"], version)
+        for source in manifest["sources"]:
+            self.assertEqual(source["version"], version if source["id"] == "ks-kit-bundled" else None)
+        for component in manifest["components"]:
+            self.assertEqual(component["version"], version)
+            for dependency in component["requires"]:
+                self.assertEqual(dependency["version"], version)
+        self.assertEqual(b.checked_inputs(b.ROOT)[1]["version"], b.RELEASE_VERSION)
+        with tempfile.TemporaryDirectory(dir=self.work) as tmp:
+            root = Path(tmp)
+            copy_inputs(root)
+            with (root / "release/package.json").open("ab") as package:
+                package.write(b" ")
+            with self.assertRaisesRegex(b.Invalid, "input pin mismatch"):
+                b.checked_inputs(root, patch_offset=1)
+
     def test_audit_rejects_bad_tar_and_gzip(self):
         tar = gzip.decompress(self.archive)
         first = tarfile.TarInfo.frombuf(tar[:512], "ascii", "strict")
@@ -412,6 +439,8 @@ class PackTests(unittest.TestCase):
             empty.mkdir()
             for args, code, message in [
                 (["--check"], 0, "OK ks-kit release"),
+                (["--check", "--patch-offset", "1"], 2, "--patch-offset requires --out"),
+                (["--out", out, "--cache", self.cache, "--patch-offset", "0"], 1, "must be positive"),
                 (["--out", out], 2, "--out and --cache must be supplied together"),
                 (["--out", out_link, "--cache", self.cache], 1, "new directory"),
                 (["--out", alias / "checkout/preview", "--cache", self.cache], 1, "outside the checkout"),
