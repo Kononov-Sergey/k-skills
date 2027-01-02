@@ -1,6 +1,24 @@
-# Сборка ks-kit 0.1.3
+# Сборка и публикация ks-kit
 
-Пакет `ks-kit@0.1.3` содержит Linux-мастер, манифест v2, 44 встроенных скилла и описания трёх внешних. Условия MIT для ks-kit указаны в [LICENSE](../LICENSE). Сторонние компоненты сохраняют собственные условия.
+Пакет `ks-kit` содержит Linux-мастер, манифест v2, 44 встроенных скилла и описания трёх внешних. Условия MIT для ks-kit указаны в [LICENSE](../LICENSE). Сторонние компоненты сохраняют собственные условия.
+
+## Автопубликация в npm
+
+Каждый push в `main`, включая merge PR, запускает [publish.yml](../.github/workflows/publish.yml). Запуски идут по очереди. После тестов и проверки архива отдельная задача публикует этот же `.tgz` с тегом `latest`. Архив, опись и контрольные суммы доступны в артефакте `ks-kit` на странице запуска GitHub Actions.
+
+Один раз владелец пакета настраивает [Trusted Publisher](https://docs.npmjs.com/trusted-publishers/) в npm для GitHub Actions. Войдите в npm и подтвердите привязку через 2FA.
+
+```sh
+npm login --registry=https://registry.npmjs.org
+npm trust github ks-kit --repo Kononov-Sergey/ks-kit --file publish.yml --allow-publish
+npm trust list ks-kit
+```
+
+GitHub Environment оставьте пустым. Секрет `NPM_TOKEN` не нужен. Ограничьте право на изменение workflow доверенными участниками репозитория.
+
+В репозитории хранится базовая версия `0.1.3`. Сборщик прибавляет номер запуска к последней части версии. Запуск №1 выпускает `0.1.4`, №2 — `0.1.5`. Вручную поднимать версию при каждом пуше не нужно. После проверки исходных файлов сборщик обновляет версию пакета, манифеста, компонентов и их зависимостей и пересчитывает контрольные суммы установщика в памяти.
+
+Если публикация прервалась, повторите тот же запуск в Actions. Номер сохранится. Для уже опубликованной текущей версии workflow сверит архив с npm, а более старый выпуск пропустит. После пропущенных или неудачных запусков возможны пропуски в номерах версий.
 
 ## Запуск
 
@@ -48,6 +66,8 @@ python3 -B release/build.py --cache "$work/cache" --out "$work/release"
 
 `--prime-cache` разрешает сетевое получение только зависимостей валидатора из закреплённого публичного npm-реестра. Сборка с `--cache` выполняет офлайн `npm ci` и `npm pack` с отключёнными скриптами пакетов. Она использует временное дерево и записывает результат в новый каталог вне checkout после полной проверки. Каталог содержит `.tgz`, `pack-inventory.json` со всеми записями архива и `release-metadata.json` с контрольными суммами. Существующий каталог результата отклоняется.
 
+Чтобы воспроизвести выпуск из Actions, возьмите тот же коммит и добавьте к команде с `--out` аргумент `--patch-offset N`, где `N` — номер запуска. Без него собирается базовая версия.
+
 ```sh
 python3 -B tests/check_skills.py
 python3 -B tests/test_claim.py
@@ -55,7 +75,7 @@ python3 -B -m unittest discover -s tests/release -p test_manifest.py
 KS_KIT_TEST_CACHE="$work/cache" \
   python3 -B -m unittest discover -s tests/release -p test_pack.py
 unpacked="$(mktemp -d)"
-tar -xzf "$work/release/ks-kit-0.1.3.tgz" -C "$unpacked"
+tar -xzf "$work/release/"ks-kit-*.tgz -C "$unpacked"
 (cd "$unpacked/package" && node --no-global-search-paths validators/check.mjs)
 ```
 

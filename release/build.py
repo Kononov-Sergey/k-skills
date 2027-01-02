@@ -393,9 +393,9 @@ def verify_bundled_files(root, bundled):
     return payload
 
 
-def expected_package(bundled):
+def expected_package(bundled, version):
     return {
-        "name": "ks-kit", "version": RELEASE_VERSION, "private": False,
+        "name": "ks-kit", "version": version, "private": False,
         "description": "Скиллы для Codex, Cursor и Antigravity и мастер установки на Linux",
         "keywords": ["ks-kit", "skills", "agent-skills", "cursor", "codex", "antigravity", "linux", "installer"],
         "license": "MIT",
@@ -409,7 +409,7 @@ def expected_package(bundled):
 
 
 def validate_package(package, validator, lock, manifest, bundled):
-    expected = expected_package(bundled)
+    expected = expected_package(bundled, RELEASE_VERSION)
     require(package == expected and package["private"] is False, "unexpected npm package metadata")
     require(isinstance(validator, dict) and validator.get("dependencies") == expected["dependencies"]
             and validator.get("engines") == expected["engines"], "validator metadata mismatch")
@@ -431,11 +431,11 @@ def validate_package(package, validator, lock, manifest, bundled):
                     "non-public or unpinned npm dependency")
 
 
-def runtime_pins(data):
+def runtime_pins(data, version):
     pins = {STATIC_FILES[path]: sha(data[path]) for path in sorted(RUNTIME_PINS)}
     exports = {
         "packagePins": pins,
-        "expectedPackage": expected_package(()),
+        "expectedPackage": expected_package((), version),
         "releaseContract": {
             "schema": RELEASE_SCHEMA, "minNode": RELEASE_MIN_NODE, "counts": RELEASE_COUNTS,
             "bundledSource": BUNDLED_SOURCE, "externalSource": EXTERNAL_SOURCE,
@@ -450,7 +450,7 @@ def runtime_pins(data):
 def refresh_input_pins(root):
     data = {path: regular_file(root, path, MAX_JSON)
             for path in sorted(PINNED - {"installer/pins.mjs"})}
-    generated = runtime_pins(data)
+    generated = runtime_pins(data, RELEASE_VERSION)
     (root / "installer/pins.mjs").write_bytes(generated)
     data["installer/pins.mjs"] = generated
     path = root / "release/inventory.json"
@@ -459,7 +459,21 @@ def refresh_input_pins(root):
     path.write_text(json.dumps(inventory, indent=2) + "\n", encoding="utf-8")
 
 
-def checked_inputs(root):
+def stamp_release(data, package, manifest, patch_offset):
+    major, minor, patch = RELEASE_VERSION.split(".")
+    version = f"{major}.{minor}.{int(patch) + patch_offset}"
+    package["version"] = manifest["release"] = version
+    index(manifest["sources"])[BUNDLED_SOURCE["id"]]["version"] = version
+    for component in manifest["components"]:
+        component["version"] = version
+        for dependency in component["requires"]:
+            dependency["version"] = version
+    data["release/package.json"] = json_bytes(package)
+    data["release/manifest.json"] = json_bytes(manifest)
+    data["installer/pins.mjs"] = runtime_pins(data, version)
+
+
+def checked_inputs(root, patch_offset=None):
     pins = load_json(regular_file(root, "release/inventory.json", MAX_JSON), "input inventory")
     require(isinstance(pins, dict) and set(pins) == {"inputs", "dependencies"}
             and isinstance(pins["inputs"], dict) and set(pins["inputs"]) == PINNED
@@ -469,7 +483,7 @@ def checked_inputs(root):
     for path in sorted(PINNED):
         data[path] = regular_file(root, path, MAX_JSON)
         require(sha(data[path]) == pins["inputs"][path], f"release input pin mismatch: {path}")
-    require(data["installer/pins.mjs"] == runtime_pins(data), "generated runtime pins mismatch")
+    require(data["installer/pins.mjs"] == runtime_pins(data, RELEASE_VERSION), "generated runtime pins mismatch")
     docs = {path: load_json(body, path) for path, body in data.items() if path.endswith(".json")}
     manifest = docs["release/manifest.json"]
     schema = docs["release/manifest.schema.json"]
@@ -483,6 +497,10 @@ def checked_inputs(root):
     for ident in AUTHOR_SKILLS:
         require(payload.get(f"skills/{ident}/LICENSE") == (0o600, data["LICENSE"]),
                 f"unexpected MIT license: {ident}")
+    # Only stamp the in-memory copy after verifying every pinned checkout input.
+    if patch_offset is not None:
+        require(patch_offset > 0, "patch offset must be positive")
+        stamp_release(data, package, manifest, patch_offset)
     payload.update({destination: (0o755 if destination == CLI else 0o644, data[path])
                     for path, destination in STATIC_FILES.items()})
     return payload, package, lock, pins["dependencies"]
@@ -625,7 +643,7 @@ def verify_validator(payload, directory, env):
          "--root", "skills/architecture-patterns"], directory, env)
 
 
-def build(root, cache, out=None):
+def build(root, cache, out=None, *, patch_offset=None):
     root_real = root.resolve()
     cache = cache.resolve()
     require(not cache.is_relative_to(root_real), "cache must be outside the checkout")
@@ -634,7 +652,7 @@ def build(root, cache, out=None):
         require(not out.exists() and not out.is_symlink() and not out.is_relative_to(root_real),
                 "output must be a new directory outside the checkout")
         require(cache.is_dir(), "prepared npm cache is unavailable")
-    payload, package, lock, dependencies_pin = checked_inputs(root)
+    payload, package, lock, dependencies_pin = checked_inputs(root, patch_offset)
     with tempfile.TemporaryDirectory(prefix="ks-kit-") as work:
         temp = Path(work)
         stage, home, packed = (temp / name for name in ("stage", "home", "packed"))
@@ -677,9 +695,12 @@ def main():
     action.add_argument("--prime-cache", type=Path)
     action.add_argument("--out", type=Path)
     parser.add_argument("--cache", type=Path)
+    parser.add_argument("--patch-offset", type=int, help="add a positive run number to the base patch version")
     args = parser.parse_args()
     if bool(args.out) != bool(args.cache):
         parser.error("--out and --cache must be supplied together")
+    if args.patch_offset is not None and not args.out:
+        parser.error("--patch-offset requires --out")
     try:
         if args.check:
             checked_inputs(ROOT)
@@ -688,7 +709,7 @@ def main():
         elif args.prime_cache:
             build(ROOT, args.prime_cache)
         else:
-            build(ROOT, args.cache, args.out)
+            build(ROOT, args.cache, args.out, patch_offset=args.patch_offset)
     except Invalid as exc:
         print(f"release: {exc}", file=sys.stderr)
         return 2 if str(exc) == "prepared npm cache is unavailable" else 1
