@@ -2,8 +2,8 @@
 name: planning-and-task-breakdown
 description: >-
   Internal Full `full-prepare` step that turns a candidate spec and dossier
-  into a temporary draft breakdown in `.agents/work/<task>/draft-breakdown.md`
-  for Astra and Neon. Not a standalone workflow.
+  into a temporary draft breakdown under `.agents/work/` for Astra and
+  Neon, including path ownership when parallel work pays off.
 ---
 
 # Planning and Task Breakdown (Internal Full Prepare Step)
@@ -45,17 +45,27 @@ Write **only** the temporary draft breakdown inside the current worktree:
    map, include every supplied candidate and label its scenarios by capability.
    Also read the dossier (`FACTS`, `CONSTRAINTS`, `TESTS`, `UNKNOWN`).
 2. **Map dependencies:** order foundations first (schema/contracts → core
-   logic/API → callers/UI) and note which slices are sequential vs safe to
-   parallelize.
+   logic/API → callers/UI). Default to sequential, verifiable commits.
+   Propose parallel work only when independent outcomes save more time
+   than coordination, review and integration cost. No line count or fixed
+   worker count decides this.
 3. **Slice vertically:** group work into small vertical slices (S/M: 1–5 files
    each) that each leave the repo working and testable. Split any slice that
    touches >5 files, spans independent subsystems, or joins two tasks with
-   "and". Put the riskiest slice early.
+   "and". Put the riskiest slice early. These are implementation steps.
+   One worker may take several related steps. All belong to one task PR.
 4. **Trace spec coverage:** map every `SHALL` requirement and `WHEN`/`THEN`
    scenario (`ADDED`, `MODIFIED`, `REMOVED`) from the supplied candidate spec
    to concrete slices, target symbols/files, dependencies, and verification
    checks. Keep missing facts or unresolved product forks under `OPEN`.
-5. **Save draft:** write `.agents/work/<task>/draft-breakdown.md` for both
+5. **Plan ownership if parallel:** the master assigns each worker a claim
+   (allowed write paths). Use repo-relative directories ending in `/` by
+   default. In shared directories list exact files for each writer.
+   Freeze shared read contracts (types, schemas, public APIs used by
+   multiple slices). Reserve each manual hotspot (`package.json`, lockfile,
+   `index.ts`, registry, counter) for the foundation, one writer, or final
+   integration. The master owns the living specs and shared release files.
+6. **Save draft:** write `.agents/work/<task>/draft-breakdown.md` for both
    architects.
 
 ## Draft template
@@ -79,9 +89,12 @@ Status: DRAFT — awaiting Astra xhigh + Neon xhigh agreement
 ## Risks and Edge Cases
 - <failure case: input/state -> risk -> proposed guard>
 
-## Parallelization
-- Sequential: <shared state / migrations / contracts>
-- Parallelizable: <independent slices / tests>
+## Execution
+- Sequential by default. If parallel, name the gain and include
+  - Foundation and required checks before dependent work
+  - Per worker: slices, result, acceptance checks, dependencies, write claim
+  - Frozen read contracts and sole owner of each hotspot and spec
+  - Integration order and checks across slice boundaries
 
 ## OPEN
 - <missing facts or PRODUCT forks, or "none">

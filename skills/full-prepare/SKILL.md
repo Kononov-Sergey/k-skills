@@ -4,9 +4,9 @@ description: >-
   Trigger this if the user says "full prepare", "FullPrepare",
   "full-prepare", or "фулл препэр" after describing a task, or accepts a
   proposal to run the full cycle. Full writes capability specs in
-  `docs/spec/`, a draft breakdown, and Astra/Neon-agreed plan/TODO in
-  `.agents/work/<task>/`. Lite writes a short plan/TODO in `.agents/work/<task>/`
-  without spec or architects.
+  `docs/spec/`, a draft breakdown, and an Astra/Neon-agreed plan/TODO
+  under `.agents/work/` with path claims for parallel work. Lite writes
+  a short plan/TODO without spec or architects.
 ---
 
 # Full Prepare
@@ -179,6 +179,11 @@ complete.
     action and observable result. Include lasting effects after rollback
     where relevant. Give the verified repo command and relevant test or
     planned assertion, or a manual observation. Include required setup.
+    Preserve one task PR for either finish workflow. Review the master's
+    execution proposal in Vertical slices. Default to sequential commits.
+    For parallel work check payoff, foundation proof, each result and
+    acceptance check, dependencies, claims, frozen contracts, single
+    writers and integration checks. Keep implementation local.
     If a missing fact or product choice changes the answer, keep the case
     in OPEN. Identify any irreversible step that needs explicit user approval.
     Preserve validation, security, data integrity, and accessibility.
@@ -326,6 +331,23 @@ in `OPEN`. Leave the living spec and official plan/TODO untouched.
 
 End with "Out of scope" and "Open".
 
+### Execution handoff (Full)
+
+Before closure the parent (master) checks the agreed execution order.
+For parallel work specify how to verify the foundation. Require a result,
+acceptance criteria, dependencies and write claim for each worker slice.
+Resolve overlapping claims (including directory prefixes), name frozen
+read contracts and one writer per hotspot, and map every spec scenario
+to its implementation and proof. Include integration checks in TODO.
+Resolve gaps under §§3–4 before writing official files.
+
+At closure record the agreed assignments in the master's
+`.agents/work/<task>/claims.md` alongside the plan for parallel work.
+The master thread alone grants paths. This ledger preserves its decisions
+across context loss. Include the ledger path in the handoff. No worker
+launch or foundation commit during prepare. The finish workflow records
+the actual local SHA after verification.
+
 ### Spec commit rule
 
 At closure write every agreed `docs/spec/<capability>.md` (Full only) and the
@@ -337,7 +359,7 @@ official plan/TODO. Hand off the complete path list without committing.
 - **Later `full-send` or `full-stop` after a lone prepare stop** uses the
   same handoff. In both cases the finish workflow verifies the task branch
   before committing only the agreed spec changes.
-- `.agents/work/<task>/` (draft breakdown, plan, TODO) **never** goes to git.
+- `.agents/work/<task>/` (including any claims ledger) **never** goes to git.
 
 ### Changing agreed decisions later
 

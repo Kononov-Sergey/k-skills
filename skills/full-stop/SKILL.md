@@ -8,6 +8,12 @@ description: Trigger this if the user says 'full stop', even as a closing "Full 
 Do the same work as `full-send`, but stop with the PR ready for the user to merge.
 Never merge it.
 
+Deliver one PR for the entire task. Follow `full-send`'s sequential or
+parallel execution rules. The master integrates local commits, checks
+claims and delivers the code and agreed specs together for one final
+user review and manual merge. Never open intermediate PRs or ask the
+user to merge a prerequisite.
+
 Read [full-send](../full-send/SKILL.md) and follow its workflow from step 1.
 Apply step 1's task branch verification before any spec commit, including
 after a lone `full-prepare`. Carry all agreed `docs/spec/<capability>.md`

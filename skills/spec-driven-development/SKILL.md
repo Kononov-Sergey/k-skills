@@ -2,7 +2,7 @@
 name: spec-driven-development
 description: >-
   Draft a candidate capability spec inside Full `full-prepare` or write a
-  living spec in `docs/spec/<capability>.md` when the user explicitly invokes
+  living capability spec in `docs/spec/` when the user explicitly invokes
   `spec-driven-development` alone.
 ---
 
@@ -127,6 +127,10 @@ Removed because <reason / migration impact>.
     over all paths without committing. Lone `full-prepare` stops here.
   - A paired or later explicit `full-send` or `full-stop` verifies the task
     branch before committing all and only the agreed spec changes.
+    With parallel execution the master remains the sole writer of every
+    spec. Workers read the agreed scenarios and report gaps. Verify the
+    final implementation against them and deliver code and living specs
+    together in the same PR.
   - Temporary plan/TODO files in `.agents/work/<task>/` never go to git.
 
 ## Changing an agreed spec
