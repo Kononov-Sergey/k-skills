@@ -104,6 +104,9 @@ test('Full Stop pulls in Full Send and its transitive requirements once, all rev
   await applyPlan(context, plan, bytes, async () => {
     assert.deepEqual((await verifyEntries(context, plan.after)).problems, []);
   });
+  const fullSend = join(context.home, '.agents/skills/full-send');
+  assert.ok((await readdir(join(fullSend, 'references'))).includes('parallel-work.md'));
+  assert.ok((await readdir(join(fullSend, 'scripts'))).includes('check-claim.py'));
   const receipt = await readReceipt(context);
   const undo = await planRollback(context, receipt);
   await applyPlan(context, undo, undo.prepared, () => {});

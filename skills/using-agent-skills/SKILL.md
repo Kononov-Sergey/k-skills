@@ -45,6 +45,12 @@ These rules govern the factory spine and optional spec entry (`full-prepare`,
 
    Verify task branch → commit agreed specs (Full only) → code → `sol-loop` →
    `file-pr` → `babysit-pr` → named finish → `clean-environment`.
+
+   Both finishes deliver one PR per task. Default to sequential commits.
+   When parallel work pays off, Full prepare plans ownership before
+   closure. Only the finish workflow can launch authorized top-level T3
+   implementation threads. The master integrates locally and owns the
+   single review and PR workflow. Workers stop at local handoff.
 6. **Spec requirement.** A living spec in `docs/spec/<capability>.md` is
    written at Full `full-prepare` closure and when the user explicitly invokes
    `spec-driven-development`. A simple change that does not hit Full criteria
@@ -85,10 +91,10 @@ full-prepare
   ▼  (lone full-prepare stops here, spec uncommitted;
       paired or later full-send/full-stop verifies the task branch,
       then commits all agreed specs (Full only) and continues)
-Code implementation
+Code implementation (sequential or verified local foundation → workers → integration)
   │
   ▼
-sol-loop (review only: code vs spec, code vs plan, spec vs plan; no cleanup on fail)
+sol-loop (combined change vs specs, plan and other open PRs, no cleanup on fail)
   │
   ▼
 file-pr → babysit-pr (fixes CI and confirmed review findings)

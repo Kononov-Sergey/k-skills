@@ -38,7 +38,7 @@ AUTHOR_SKILLS = ("architecture-patterns", "backend-arch-brief", "clean-environme
 LICENSE_NAMES = {"LICENSE", "LICENSE.txt", "LICENSE.MIT", "LICENSE.vitest"}
 RELEASE_SCHEMA = 2
 RELEASE_MIN_NODE = ".".join(map(str, MIN_NODE))
-RELEASE_COUNTS = {"bundled": 44, "bundledFiles": 298, "licenses": 46, "executables": 1, "externalFiles": 16}
+RELEASE_COUNTS = {"bundled": 44, "bundledFiles": 300, "licenses": 46, "executables": 1, "externalFiles": 16}
 RELEASE_REQUIRES = {
     "catch-up": ["clean-environment"],
     "code-review-and-quality": ["preferred-models", "sol-loop"],

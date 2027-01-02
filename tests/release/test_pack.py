@@ -42,11 +42,11 @@ class PackTests(unittest.TestCase):
         cls.payload = b.verify_archive(cls.archive, cls.inventory)
 
     def test_inventory_and_reproducibility(self):
-        self.assertEqual(len(self.inventory), 422)
+        self.assertEqual(len(self.inventory), 424)
         self.assertEqual(self.metadata["sha256"], b.sha(self.archive))
         self.assertEqual(self.metadata["inventorySha256"],
                          b.sha((self.output / "pack-inventory.json").read_bytes()))
-        self.assertEqual(sum(name.startswith("skills/") for name in self.payload), 298)
+        self.assertEqual(sum(name.startswith("skills/") for name in self.payload), 300)
         self.assertEqual(sorted(name for name in self.payload if not name.startswith(("skills/", "node_modules/"))),
                          sorted(b.STATIC_FILES.values()))
         self.assertEqual(self.payload["external/sources.json"][1], (b.ROOT / "external/sources.json").read_bytes())

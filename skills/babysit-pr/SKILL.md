@@ -26,6 +26,8 @@ branch conflicts.
   never call
   `watch_pull_request`. The parent owns the PR. Do not watch PRs you are not
   working on.
+  For a task assembled locally from slices, only the master watches the
+  single combined PR. Top-level implementation workers never watch it.
 - **A wake is news, not a merge decision.** Check the merge gate yourself.
 - **Unwatch when you hand off.** A watched thread stays in Working and out of
   the user's inbox. When you stop (ready, blocked, or asking the user a question),
@@ -106,6 +108,10 @@ Keep an eye on changes to `main` and rebase when needed. `pr-wait` reports when
 new base commits touch this PR's files, and when the PR becomes BEHIND or DIRTY.
 `watch_pull_request` reports conflicts only, so check for BEHIND yourself
 before you call the PR ready.
+During a finish workflow, apply `full-send` step 4 after a fix or rebase.
+Refresh the walkthrough against the new head. Compare other open PRs
+only when returning to `sol-loop` for changed behavior. Do not start a
+separate search on wake or before merge.
 If an overlapping PR makes this one obsolete, stop monitoring, report it to the
 user, and ask before closing the PR unless closure was explicitly authorized.
 

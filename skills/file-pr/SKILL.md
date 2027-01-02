@@ -42,8 +42,9 @@ The description conveys risk only. It never grants approval to merge.
 
 ## Review walkthrough
 
-Include a walkthrough if either condition holds:
+Include a walkthrough if any condition holds:
 
+- The master assembled the change from parallel worker slices, at any size.
 - The PR diff against the base merge point exceeds 300 added plus deleted
   lines, excluding generated output and lockfiles from the count.
 - Any size changes a critical boundary or poses material risk, including
@@ -56,6 +57,14 @@ After the summary and Merge Danger, give up to five ordered steps (one or
 two for small risky patches). Trace behavior from entry point to effect
 and proof. Link each step to a changed file or symbol at the current PR
 head. Say what to verify there. Avoid a file inventory.
+
+For a combined PR the master owns the description. Use each worker's
+review note (behavior, starting point, proof, risks or dependencies) to
+build **one** route through the final diff. Group related slices within
+the same five-step limit. Show where outputs meet callers and which
+checks cover those boundaries. Replace worker paths and local SHAs with
+links at the current PR head after integration and after every rebase or
+fix. Recheck scope above 300 counted lines. Keep one PR for the task.
 
 Under "Needs human attention", highlight up to three concrete decisions,
 risks or tradeoffs. Omit this heading when there is nothing to add.

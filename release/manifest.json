@@ -731,8 +731,8 @@
         {
           "path": "SKILL.md",
           "slot": "skills",
-          "bytes": 5301,
-          "sha256": "1a5f4c09c5fffab30034f1807a097005a20149dbbdb856af9d3e58b6fe4e013a",
+          "bytes": 5699,
+          "sha256": "38a15c1558bd0d569ed672bfa7af9bc0948fd2150d934d50283a5086aaaeb910",
           "mode": "0600"
         },
         {
@@ -818,8 +818,8 @@
         {
           "path": "SKILL.md",
           "slot": "skills",
-          "bytes": 4446,
-          "sha256": "97c7cd28f6f41416fabfb27bb10381d582cfb9b0f135c920d5b8731c7bb823d5",
+          "bytes": 4700,
+          "sha256": "ccf1769113bef0a4dc80c8cb771aa8831e20db07a497dd1ae3e758db4f825453",
           "mode": "0600"
         }
       ]
@@ -1022,8 +1022,8 @@
         {
           "path": "SKILL.md",
           "slot": "skills",
-          "bytes": 3911,
-          "sha256": "86878583fae6e80f3a131bd185899eee7fe24dba622663e67f152fab442183e5",
+          "bytes": 4481,
+          "sha256": "962b41d83b40a0c2a7acfaae3905c59c65ba49606c363dd4e717ab0c92498703",
           "mode": "0600"
         }
       ]
@@ -1093,8 +1093,8 @@
         {
           "path": "SKILL.md",
           "slot": "skills",
-          "bytes": 19093,
-          "sha256": "c047830fbaeb506c23c64dfd8534ac0d3eaf89641aaa6c933192b1d299a60d93",
+          "bytes": 20355,
+          "sha256": "da3fbcec8ee4620f8244703df6ee9fda5dafe00d3c54c9f3f2d0840b5ca20af2",
           "mode": "0600"
         },
         {
@@ -1161,8 +1161,8 @@
         {
           "path": "SKILL.md",
           "slot": "skills",
-          "bytes": 11843,
-          "sha256": "020fe6552cc8f19c3d2545697639f2d82247677a8e692aca1c52f1cde602e1bf",
+          "bytes": 12960,
+          "sha256": "1a580a5c09710a94afcfc879bfb5188e9d0bd179630bec0c3fd2fa9ba625b17e",
           "mode": "0600"
         },
         {
@@ -1170,6 +1170,20 @@
           "slot": "skills",
           "bytes": 208,
           "sha256": "9fc152916baf7d0ee62872f8f906905f3862aef3d9f28b2c4115fb8ead901312",
+          "mode": "0600"
+        },
+        {
+          "path": "references/parallel-work.md",
+          "slot": "skills",
+          "bytes": 7796,
+          "sha256": "5e58c4a706491af0c86c6419f15a93760fa8af96748575b9a6320c8c28f79915",
+          "mode": "0600"
+        },
+        {
+          "path": "scripts/check-claim.py",
+          "slot": "skills",
+          "bytes": 2354,
+          "sha256": "4d2c84e21bccb8c7151aa08d99e1530c3b5575a8d43ae9a0a6e6bc5f775d07bf",
           "mode": "0600"
         }
       ]
@@ -1202,8 +1216,8 @@
         {
           "path": "SKILL.md",
           "slot": "skills",
-          "bytes": 3171,
-          "sha256": "2bb78b9a6767bea706e16be70fce03ee26d865e86a00f6ae5ce94d800055ec6a",
+          "bytes": 3481,
+          "sha256": "df72a7dcbc85cf5d5fdcdf1132faaff01b2e60fb5cf27befcd88397bd5e516f6",
           "mode": "0600"
         },
         {
@@ -1273,8 +1287,8 @@
         {
           "path": "SKILL.md",
           "slot": "skills",
-          "bytes": 9051,
-          "sha256": "97abe55144715addbb9d68c5f3c4a139c5d68c4937d4506f7b2b364edb37525a",
+          "bytes": 9385,
+          "sha256": "6a0fc9e132c450a0a589ec3674ff5689b61d3efc32ac9f7751b33fec15f74433",
           "mode": "0600"
         }
       ]
@@ -1355,8 +1369,8 @@
         {
           "path": "SKILL.md",
           "slot": "skills",
-          "bytes": 3731,
-          "sha256": "219ac1de1c7939cd1bff8ac326b88d2ec80bb6cc7f431a1cf4c45d0801ab8b6a",
+          "bytes": 4720,
+          "sha256": "1998f4ac086a86fb3826959620aad2cbdf729d7040277ae249add913c96587bb",
           "mode": "0600"
         },
         {
@@ -1938,8 +1952,8 @@
         {
           "path": "SKILL.md",
           "slot": "skills",
-          "bytes": 9174,
-          "sha256": "1b01773558f03098be354fa0f151441d433ee63c919e70cc3a1d1ea5c1bcac30",
+          "bytes": 10041,
+          "sha256": "a281594bdc3f76dcfefdb49ffc9a84143cd7fd31791d2def08a07b5381a80805",
           "mode": "0600"
         }
       ]
@@ -1968,8 +1982,8 @@
         {
           "path": "SKILL.md",
           "slot": "skills",
-          "bytes": 5543,
-          "sha256": "2c53c01c317058c5b90b02edd16b1540a9fb3fd52ac9a01355ff67202e9a6bc4",
+          "bytes": 5784,
+          "sha256": "747cdc318372b4535370318c27a376d7d3909246d8419e1ba4aa12d7113fae97",
           "mode": "0600"
         }
       ]
@@ -2493,8 +2507,8 @@
         {
           "path": "SKILL.md",
           "slot": "skills",
-          "bytes": 12189,
-          "sha256": "7791944e7567f448b45ff76c96d59f56de7d2d7532506d364ebc690391f9090c",
+          "bytes": 12604,
+          "sha256": "a938e083f66b6f1a41d9fb4ecdc5e4d4ba09f07362f0fc2cc4f94e14c543995d",
           "mode": "0600"
         }
       ]

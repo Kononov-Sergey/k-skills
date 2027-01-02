@@ -74,6 +74,12 @@ Slice 1b: Implement frontend against mock data matching the contract
 Slice 2: Integrate and test end-to-end
 ```
 
+In a `full-send` or `full-stop` run, follow the master's
+[parallel protocol](../full-send/references/parallel-work.md) for assigned
+work. Verify your starting SHA and claim before writing. Return local
+commits, focused proof and a review note to the master. The master checks
+the combined result and takes the one PR through review.
+
 ### Risk-First Slicing
 
 Tackle the riskiest or most uncertain piece first:

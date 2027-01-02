@@ -18,6 +18,14 @@ Both authorize the remaining steps without separate requests.
 Task branch → commit agreed specs (Full only) → code → `sol-loop` → `file-pr` →
 `babysit-pr` → merge → `clean-environment`.
 
+Deliver one PR per task, including under `full-stop`. Prefer sequential
+commits on the task branch. For independent slices with a concrete gain
+and an agreed parallel handoff, the master follows
+[parallel work](references/parallel-work.md) during step 1 and at the
+path checks below. Keep Lite and runs without that handoff sequential.
+Only the master runs steps 2–7. Include every slice's One-way or Unknown
+effects in the same PR and apply the approval rule throughout.
+
 The user grants you permission to:
 
 - Merge the PR once the merge gate and mandatory approval rule both pass.
@@ -111,8 +119,14 @@ one appears.
    (`reasoningEffort: "xhigh"`) and Neon (`thought_level: "xhigh"`); if they
    do not approve, escalate `NEED_USER` via `interview-me`.
    Follow [preferred-models](../preferred-models/SKILL.md) for role selection.
+   For parallel execution, verify and commit the shared foundation locally,
+   record its SHA, then launch workers from that commit. Check their claims
+   and proof before integrating locally in dependency order. Finish shared
+   files on the assembled tree. Ship the agreed specs and code together.
 2. **Plan verification.** Apply "Proof" below. Collect needed pre-push
-   evidence and mark checks that await PR CI as pending. Review can start.
+   evidence, including checks across slices, and mark checks that await PR
+   CI as pending. In parallel runs, check paths against the ledger before
+   each `sol-loop`, `file-pr` and merge or `full-stop` handoff.
 3. **Get feedback.** Use the `sol-loop` skill to verify changes. Pass every
    agreed `docs/spec/<capability>.md` path, `.agents/work/<task>/plan.md` +
    `todo.md`, Ponytail level, original risk scenarios, decisions, and matching
@@ -120,12 +134,15 @@ one appears.
    vs spec, code vs plan, and spec vs plan. Reuse the same evidence at the
    merge gate if it covers the final behavior.
 4. **File the PR** with the `file-pr` skill. Rebase onto the latest default
-   branch first. Summarize observed evidence and any checks awaiting CI.
+   branch first. After any rebase or fix in steps 4–5, reconcile shared
+   release files on the combined tree, recheck paths and affected proof,
+   and return behavior changes to `sol-loop` before advancing. Supply
+   worker notes and integration checks for the final walkthrough.
+   Summarize observed evidence and any checks awaiting CI.
 5. **Babysit the PR** with the `babysit-pr` skill. Fix real findings and CI
    failures. Inspect the failed job first. Apply "Proof" to the fix and
-   verify the new head in CI. If a fix or rebase changes behavior after
-   approval, have `sol-loop` recheck the changed behavior before the merge
-   gate or `full-stop` handoff.
+   verify the new head in CI. Apply step 4 to each fix or rebase before the
+   merge gate or `full-stop` handoff.
 6. **Merge** only after rechecking mandatory approval and the merge gate.
 7. **Clean up and report.** Only **after** the PR is merged (with `sol-loop`
    approved, CI green on the merged head, and `babysit-pr` idle), run

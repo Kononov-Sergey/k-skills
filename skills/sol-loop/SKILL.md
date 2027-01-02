@@ -54,6 +54,20 @@ actual status from `.agents/work/<task>/plan.md` and
 `.agents/work/<task>/todo.md` when available. No spec or planning files
 are required for standalone review.
 
+### Other open PRs
+
+In a finish workflow run this comparison only in the master's final
+`sol-loop` on the combined change. Repeat on re-entry after a fix or
+rebase changes behavior. Skip it in worker checks and targeted reviews.
+
+List the repository's open PRs across all pages, excluding this task's
+own PR. Compare intent, changed paths and shared contracts. Inspect diffs
+for duplicate work, incompatible assumptions or integration conflicts.
+Pass links, affected paths, evidence and consequences to the reviewer.
+Distinguish harmless overlap from a concrete failure. Report a coverage
+gap if access is incomplete or there is no remote. Never treat a failed
+lookup as an empty list. Leave other PRs untouched.
+
 ## 2. Select the reviewer
 
 Read [preferred-models](../preferred-models/SKILL.md). Check authorship,
@@ -87,6 +101,8 @@ Review only. Do not edit, commit, push, comment on PRs, clean up, or start subag
 Repo: <abs path> Base: <sha> Intent: <intent> Out of scope: <scope> Checks: <results>
 Specs (if any): <each docs/spec/<capability>.md path and its SHALL / WHEN-THEN / ADDED-MODIFIED-REMOVED>
 Plan/TODO (if any): <.agents/work/<task>/plan.md + todo.md decisions and check status>
+Integration: <slice boundaries and checks, relevant open PR evidence or gaps>
+Check interactions across slices and any concrete conflict with other PRs.
 Reuse supplied results for unchanged inputs. Do not duplicate CI or parent
 checks. Request a focused check only for a specific remaining uncertainty.
 Original risks if any: <case → decision / expected result → check and status>

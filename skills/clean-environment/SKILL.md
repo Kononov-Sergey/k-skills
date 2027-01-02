@@ -1,7 +1,7 @@
 ---
 name: clean-environment
 description: >-
-  Remove only this task's temporary `.agents/work/<task>/` directory at the
+  Remove only this task's temporary directory under `.agents/work/` at the
   end of a pipeline run (after `full-send` merge, `full-stop` PR ready,
   or `catch-up` DROP). Require recorded ownership and a safe path.
   Never touch `docs/spec/`, `.agents/plans/`, or other worktrees.
@@ -9,14 +9,19 @@ description: >-
 
 # Clean Environment
 
-Remove temporary working artifacts for the finished task only, and only
-after the workflow has truly ended.
+Remove only the recorded `.agents/work/<task>/` after the workflow has
+truly ended.
 
 ## Preconditions (hard gate)
 
 Run **only** when the invoking workflow reaches its own terminal state.
 Skip cleanup on any other exit, including prepare alone, `CONTINUE`, or a
 blocked or waiting finish workflow.
+
+In parallel work only the master can clean up. A slice handoff never
+ends the task. Keep the claims ledger until all workers have stopped
+and the whole task reaches its terminal state. Never remove or prune
+worktrees, including finished worker worktrees. Leave retention to T3.
 
 ### Shipping (`full-send` and `full-stop` only)
 
